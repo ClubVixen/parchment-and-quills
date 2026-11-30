@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, generate, type StreamResult } from '../api';
+import { api, generate, type StreamHandlers, type StreamResult } from '../api';
 import { useApp } from '../App';
 import { useWorkspace } from '../views/Workspace';
 import type { ContextItem, GenerateRequest, Prompt, PromptInput, PromptMessage } from '../types';
@@ -33,13 +33,17 @@ export function useGeneration() {
   const [meta, setMeta] = useState<{ codex: string[]; promptTokensApprox: number } | null>(null);
   const abort = useRef<AbortController | null>(null);
 
-  const run = useCallback(async (req: GenerateRequest): Promise<StreamResult | null> => {
+  const failed = useRef(false);
+
+  /** Show a stream as it arrives. `start` opens it: a new request, or reconnecting to one the server is running. */
+  const runWith = useCallback(async (start: (h: StreamHandlers, signal: AbortSignal) => Promise<StreamResult | null>): Promise<StreamResult | null> => {
     abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
+    failed.current = false;
     setBusy(true); setContent(''); setReasoning(''); setError(''); setMeta(null);
     try {
-      return await generate(req, {
+      return await start({
         onMeta: setMeta,
         onDelta: (d) => {
           if (d.reasoning) setReasoning((r) => r + d.reasoning);
@@ -47,17 +51,18 @@ export function useGeneration() {
         },
       }, ac.signal);
     } catch (e) {
-      if (!ac.signal.aborted) setError((e as Error).message);
+      if (!ac.signal.aborted && (e as Error).message !== 'Stopped') { failed.current = true; setError((e as Error).message); }
       return null;
     } finally {
       if (abort.current === ac) setBusy(false);
     }
   }, []);
+  const run = useCallback((req: GenerateRequest) => runWith((h, signal) => generate(req, h, signal)), [runWith]);
 
   const stop = useCallback(() => { abort.current?.abort(); setBusy(false); }, []);
   const reset = useCallback(() => { setContent(''); setReasoning(''); setError(''); setMeta(null); }, []);
   useEffect(() => () => abort.current?.abort(), []);
-  return { busy, content, reasoning, error, meta, run, stop, reset, setContent };
+  return { busy, content, reasoning, error, meta, run, runWith, failed, stop, reset, setContent };
 }
 
 // ---------- model picker ----------

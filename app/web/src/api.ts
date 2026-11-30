@@ -7,9 +7,21 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch {
+    // Not our server answering, e.g. a tunnel or proxy error page while the connection drops.
+    throw new Error(errorText(text, res.status));
+  }
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data as T;
+}
+
+/** Error message from a reply body that may not be JSON. */
+function errorText(t: string, status: number): string {
+  try { return (t && JSON.parse(t).error) || `HTTP ${status}`; } catch {
+    if (status === 401) return 'not logged in (reload the page to log in again)';
+    return `no connection to the app (HTTP ${status})`;
+  }
 }
 
 export const api = {
@@ -51,7 +63,7 @@ export const api = {
   /** Speech for one piece of text, as an object URL ready for an <audio> element. */
   async speak(text: string, voice: string, signal?: AbortSignal) {
     const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice }), signal });
-    if (!res.ok) { const t = await res.text(); throw new Error((t && JSON.parse(t).error) || `HTTP ${res.status}`); }
+    if (!res.ok) throw new Error(errorText(await res.text(), res.status));
     return URL.createObjectURL(await res.blob());
   },
 
@@ -67,11 +79,22 @@ export type StreamResult = { content: string; reasoning: string; finish: string 
 /** POST /api/generate and read the server-sent events. Resolves with the final result; rejects on error. */
 export async function generate(req: GenerateRequest, h: StreamHandlers, signal?: AbortSignal): Promise<StreamResult> {
   const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req), signal });
-  if (!res.ok || !res.body) {
-    const t = await res.text();
-    throw new Error((t && JSON.parse(t).error) || `HTTP ${res.status}`);
-  }
+  return readEvents(res, h, signal);
+}
+
+/** Connect to a chat reply the server is still writing; null when the thread has none. */
+export async function openChatStream(novelId: string, threadId: string): Promise<Response | null> {
+  const res = await fetch(`/api/novels/${novelId}/chats/${threadId}/stream`, { cache: 'no-store' });
+  return res.status === 204 ? null : res;
+}
+/** Read a stream from openChatStream (everything so far, then live). */
+export const readChatStream = (res: Response, h: StreamHandlers, signal?: AbortSignal) => readEvents(res, h, signal);
+export const stopChat = (novelId: string, threadId: string) => call<{ ok: true }>('POST', `/novels/${novelId}/chats/${threadId}/stop`);
+
+async function readEvents(res: Response, h: StreamHandlers, signal?: AbortSignal): Promise<StreamResult> {
+  if (!res.ok || !res.body) throw new Error(errorText(await res.text(), res.status));
   const reader = res.body.getReader();
+  signal?.addEventListener('abort', () => { reader.cancel().catch(() => {}); });
   const decoder = new TextDecoder();
   let buf = '';
   let done: StreamResult | null = null;
@@ -89,6 +112,7 @@ export async function generate(req: GenerateRequest, h: StreamHandlers, signal?:
       else if (ev === 'delta') h.onDelta?.(data);
       else if (ev === 'done') done = data;
       else if (ev === 'error') throw new Error(data.message);
+      else if (ev === 'stopped') throw new Error('Stopped');
     }
   }
   if (!done) throw new Error('Generation stopped');

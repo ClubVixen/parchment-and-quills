@@ -84,12 +84,32 @@ export function Workspace({ novelId, mode }: { novelId: string; mode: Mode }) {
   }, [novelId]);
   useEffect(() => { reloadChanges(); }, [reloadChanges]);
 
+  // Phones scroll the whole page to keep the cursor above the keyboard; put it back when the keyboard closes
+  // so the top bar is visible again (the workspace scrolls inside its own panels).
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    // Only when no keyboard is showing (visible area ≈ window): while typing, iOS needs that scroll to keep the cursor in view.
+    const reset = () => { if (window.scrollY && vv.height > window.innerHeight - 80) window.scrollTo(0, 0); };
+    vv.addEventListener('resize', reset);
+    window.addEventListener('scroll', reset);
+    return () => { vv.removeEventListener('resize', reset); window.removeEventListener('scroll', reset); };
+  }, []);
+
   const doSave = useCallback(async () => {
     window.clearTimeout(timer.current);
     if (!ref.current) return;
     if (inflight.current) await inflight.current;
     setSave('saving');
-    const p = api.saveNovel(ref.current).then(() => setSave('saved')).catch((e) => { setSave('error'); setError(`Save failed: ${e.message}`); });
+    const p = api.saveNovel(ref.current)
+      .then(() => { setSave('saved'); setError((e) => (e.startsWith('Save failed') ? '' : e)); })
+      .catch((e) => {
+        setSave('error');
+        setError(`Save failed: ${e.message}. Retrying…`);
+        // A dropped connection (e.g. while remote) shouldn't lose work: try again shortly, unless a newer edit already queued a save.
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(doSave, 5000);
+      });
     inflight.current = p;
     await p;
     inflight.current = null;

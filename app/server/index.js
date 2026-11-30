@@ -211,29 +211,67 @@ route('POST', '/api/preview', ({ body }) => {
   return { messages, codex };
 });
 
+// Chat replies run as jobs that don't depend on the browser: if the page closes or the phone drops its
+// connection, the reply keeps generating and is saved to the thread. The page can reconnect to a running
+// job (GET .../chats/:tid/stream) and gets everything so far, then the rest live.
+const chatJobs = new Map(); // threadId -> { novelId, meta, content, reasoning, listeners, abort }
+
+function sse(res) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  return (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+/** Stream a running chat job to this response: what it has so far, then live updates until it ends. */
+function followJob(res, job) {
+  const emit = sse(res);
+  if (job.meta) emit('meta', job.meta);
+  if (job.content || job.reasoning) emit('delta', { content: job.content, reasoning: job.reasoning });
+  const listener = (event, data) => { emit(event, data); if (event === 'done' || event === 'error' || event === 'stopped') res.end(); };
+  job.listeners.add(listener);
+  res.on('close', () => job.listeners.delete(listener)); // the page left; the job carries on
+}
+
 async function generate(req, res, body) {
   const { settings, task, thread, messages, codex } = prepare(body);
-  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-  const emit = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const abort = new AbortController();
-  res.on('close', () => { if (!res.writableEnded) abort.abort(); });
-
+  const meta = { codex, messageCount: messages.length, promptTokensApprox: Math.round(messages.reduce((n, m) => n + m.content.length, 0) / 4) };
   const ts = () => new Date().toISOString();
-  if (thread && !task.retry) {
+
+  if (!thread) {
+    // Scene/selection generation: tied to the page, stops when the page stops listening.
+    const emit = sse(res);
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+    emit('meta', meta);
+    try { emit('done', await streamChat(settings, { model: body.model, messages }, (d) => emit('delta', d), abort.signal)); }
+    catch (err) { if (!abort.signal.aborted) emit('error', { message: err.message }); }
+    res.end();
+    return;
+  }
+
+  if (chatJobs.has(thread.id)) { send(res, 409, { error: 'The AI is still answering in this thread' }); return; }
+  if (!task.retry) {
     store.updateThread(body.novelId, thread.id, (t) => {
       t.messages.push({ id: store.newId(), role: 'user', content: task.message, createdAt: ts() });
       if (!t.title) t.title = task.message.slice(0, 80);
     });
-  }
-  if (thread && task.retry) {
+  } else {
     const dropped = [];
     store.updateThread(body.novelId, thread.id, (t) => { while (t.messages.length && t.messages.at(-1).role === 'assistant') dropped.push(t.messages.pop().id); });
     dropPending(body.novelId, dropped);
   }
-  emit('meta', { codex, messageCount: messages.length, promptTokensApprox: Math.round(messages.reduce((n, m) => n + m.content.length, 0) / 4) });
-  try {
-    const result = await streamChat(settings, { model: body.model, messages }, (d) => emit('delta', d), abort.signal);
-    if (thread) {
+
+  const job = { novelId: body.novelId, meta, content: '', reasoning: '', listeners: new Set(), abort: new AbortController() };
+  const broadcast = (event, data) => { for (const l of [...job.listeners]) l(event, data); };
+  chatJobs.set(thread.id, job);
+  followJob(res, job);
+
+  (async () => {
+    try {
+      const result = await streamChat(settings, { model: body.model, messages }, (d) => {
+        if (d.content) job.content += d.content;
+        if (d.reasoning) job.reasoning += d.reasoning;
+        broadcast('delta', d);
+      }, job.abort.signal);
       store.updateThread(body.novelId, thread.id, (t) => {
         t.messages.push({ id: store.newId(), role: 'assistant', content: result.content, reasoning: result.reasoning, model: result.model, createdAt: ts() });
       });
@@ -242,13 +280,27 @@ async function generate(req, res, body) {
       const changes = changesFromReply(store.getNovel(body.novelId), result.content, { threadId: thread.id, messageId: saved.id, newId: store.newId });
       if (changes.length) store.saveChanges(body.novelId, [...store.getChanges(body.novelId), ...changes]);
       result.changes = changes.length;
+      chatJobs.delete(thread.id);
+      broadcast('done', result);
+    } catch (err) {
+      chatJobs.delete(thread.id);
+      if (job.abort.signal.aborted) {
+        // Stopped by the author: keep what was written so far.
+        if (job.content.trim()) {
+          store.updateThread(body.novelId, thread.id, (t) => {
+            t.messages.push({ id: store.newId(), role: 'assistant', content: job.content, reasoning: job.reasoning, model: body.model || settings.model, createdAt: ts(), stopped: true });
+          });
+        }
+        broadcast('stopped', {});
+      } else broadcast('error', { message: err.message });
     }
-    emit('done', result);
-  } catch (err) {
-    if (!abort.signal.aborted) emit('error', { message: err.message });
-  }
-  res.end();
+  })();
 }
+
+route('POST', '/api/novels/:id/chats/:tid/stop', ({ tid }) => {
+  chatJobs.get(tid)?.abort.abort();
+  return { ok: true };
+});
 
 // ---------- static UI ----------
 
@@ -269,6 +321,12 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res);
     if (req.method === 'POST' && url.pathname === '/api/generate') return await generate(req, res, await readBody(req));
+    const follow = req.method === 'GET' && url.pathname.match(/^\/api\/novels\/[^/]+\/chats\/([^/]+)\/stream$/);
+    if (follow) {
+      const job = chatJobs.get(decodeURIComponent(follow[1]));
+      if (!job) { res.writeHead(204).end(); return; }
+      return followJob(res, job);
+    }
     for (const r of routes) {
       const m = r.method === req.method && url.pathname.match(r.re);
       if (!m) continue;

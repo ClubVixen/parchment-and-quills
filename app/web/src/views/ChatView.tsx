@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, generate, openChatStream, readChatStream, stopChat } from '../api';
 import { Avatar, useApp } from '../App';
 import { useWorkspace } from './Workspace';
 import type { ChatMessage, EditTarget, Thread } from '../types';
@@ -41,6 +41,7 @@ function ThreadView({ thread }: { thread: Thread }) {
   const [pending, setPending] = useState<string | null>(null);
   const [model, setModel] = useState('');
   const [showInputs, setShowInputs] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [preview, setPreview] = useState<{ messages: { role: 'system' | 'user' | 'assistant'; content: string }[]; codex: string[] } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const gen = useGeneration();
@@ -63,19 +64,67 @@ function ThreadView({ thread }: { thread: Thread }) {
     task: { kind: 'chat' as const, threadId: thread.id, ...task },
   });
 
+  // Replies are written by the server and saved to the thread even if this page goes away. `follow` shows one
+  // as it streams; a reconnect (coming back to the page, the phone waking up) takes over from an older stream.
+  const runId = useRef(0);
+  const refresh = async () => {
+    const fresh = await reloadThreads();
+    const t = fresh.find((x) => x.id === thread.id);
+    if (t) setLocal(t);
+    return t;
+  };
+  const follow = async (start: Parameters<typeof gen.runWith>[0]) => {
+    const id = ++runId.current;
+    await gen.runWith(start);
+    if (id !== runId.current) return; // a reconnect took over
+    await refresh();
+    await reloadChanges();
+    setPending(null);
+    setRetrying(false);
+    if (!gen.failed.current) gen.reset();
+  };
+  const reconnect = async () => {
+    const res = await openChatStream(novel.id, thread.id).catch(() => null);
+    if (!res) {
+      // Nothing running: show what was saved meanwhile, unless this page is still streaming its own request.
+      if (!gen.busy) { await refresh(); await reloadChanges(); setPending(null); }
+      return;
+    }
+    await refresh();
+    setPending(null);
+    await follow((h, signal) => readChatStream(res, h, signal));
+  };
+  const reconnectRef = useRef(reconnect);
+  reconnectRef.current = reconnect;
+  useEffect(() => {
+    reconnectRef.current();
+    const onBack = () => { if (document.visibilityState === 'visible') reconnectRef.current(); };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('online', onBack);
+    window.addEventListener('pageshow', onBack);
+    return () => {
+      document.removeEventListener('visibilitychange', onBack);
+      window.removeEventListener('online', onBack);
+      window.removeEventListener('pageshow', onBack);
+    };
+  }, [thread.id]);
+
   const send = async (retry = false) => {
     const message = draft.trim();
     if (!retry && !message) return;
     if (missing.length) { setShowInputs(true); return; }
     await saveNow();
     if (!retry) { setPending(message); setDraft(''); }
-    await gen.run(request(retry ? { retry: true } : { message }));
-    const fresh = await reloadThreads();
-    await reloadChanges();
-    const t = fresh.find((x) => x.id === thread.id);
-    if (t) setLocal(t);
-    setPending(null);
-    gen.reset();
+    setRetrying(retry);
+    if (window.matchMedia('(max-width: 700px)').matches) setShowInputs(false); // make room for the reply on phones
+    await follow((h, signal) => generate(request(retry ? { retry: true } : { message }), h, signal));
+  };
+
+  const stop = async () => {
+    // The server keeps what was written so far and ends the stream; fall back to a local stop if it doesn't answer.
+    const id = runId.current;
+    await stopChat(novel.id, thread.id).catch(() => {});
+    window.setTimeout(() => { if (runId.current === id && gen.busy) { gen.stop(); refresh(); setPending(null); setRetrying(false); } }, 4000);
   };
 
   const showPreview = async () => {
@@ -85,7 +134,7 @@ function ThreadView({ thread }: { thread: Thread }) {
   };
 
   const lastAssistant = [...local.messages].reverse().find((m) => m.role === 'assistant');
-  const visible = gen.busy && local.messages.at(-1)?.role === 'assistant' && !pending ? local.messages.slice(0, -1) : local.messages;
+  const visible = gen.busy && retrying && local.messages.at(-1)?.role === 'assistant' ? local.messages.slice(0, -1) : local.messages;
   // The server saves the user message as soon as generation starts; a thread reload may already include it.
   const pendingShown = pending !== null && !(visible.at(-1)?.role === 'user' && visible.at(-1)?.content === pending);
 
@@ -139,7 +188,7 @@ function ThreadView({ thread }: { thread: Thread }) {
           <ModelSelect value={model} onChange={setModel} />
           {missing.length > 0 && <span className="muted small">Needs: {missing.map((m) => m.name).join(', ')}</span>}
           <div className="grow" />
-          {gen.busy ? <button className="btn" onClick={gen.stop}>■ Stop</button> : <button className="btn primary" disabled={!draft.trim()} onClick={() => send()}>Send</button>}
+          {gen.busy ? <button className="btn" onClick={stop}>■ Stop</button> : <button className="btn primary" disabled={!draft.trim()} onClick={() => send()}>Send</button>}
         </div>
       </div>
       {previewOpen && (

@@ -12,3 +12,6 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# Remote-access tunnel binary (downloaded, not source)
+tools/cloudflared.exe
