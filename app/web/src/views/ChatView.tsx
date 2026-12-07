@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, generate, openChatStream, readChatStream, stopChat } from '../api';
 import { Avatar, useApp } from '../App';
 import { useWorkspace } from './Workspace';
-import type { ChatMessage, EditTarget, Thread } from '../types';
+import type { AutoContext, ChatMessage, EditTarget, Thread } from '../types';
 import { InputsForm, ModelSelect, PromptPreview, Reasoning, useGeneration, defaultInputs, missingInputs } from '../components/Generate';
 import { AssistantContent } from '../components/Revisions';
 import { chapterNumber, flatScenes, sceneLabel } from '../util';
@@ -183,6 +183,8 @@ function ThreadView({ thread }: { thread: Thread }) {
       <div className="composer">
         <AutoTextarea className="input composer-input" placeholder="Ask any question… (Ctrl+Enter to send)" value={draft} onChange={setDraft}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
+        <AutoContextBar request={() => request({ message: draft.trim() || '(your next message)' })} deps={[draft, local.inputs, local.context, local.target, prompt?.id, local.messages.length]}
+          onPick={() => setShowInputs(true)} />
         <div className="composer-bar">
           <span className="muted small">{prompt?.name}</span>
           <ModelSelect value={model} onChange={setModel} />
@@ -247,5 +249,58 @@ function TargetPicker({ value, onChange }: { value: EditTarget; onChange: (t: Ed
         </optgroup>
       </select>
     </label>
+  );
+}
+
+/**
+ * "Sent automatically": what goes to the AI with your next message without you picking it (codex entries that
+ * are always included or mentioned, the prompt's own sections, earlier messages), so you don't add it twice.
+ */
+function AutoContextBar({ request, deps, onPick }: { request: () => Parameters<typeof api.preview>[0]; deps: unknown[]; onPick: () => void }) {
+  const { saveNow } = useWorkspace();
+  const [auto, setAuto] = useState<AutoContext | null>(null);
+  const [open, setOpen] = useState(false);
+  const [err, setErr] = useState('');
+  const req = useRef(request);
+  req.current = request;
+  useEffect(() => {
+    let live = true;
+    const t = window.setTimeout(async () => {
+      try { await saveNow(); const p = await api.preview(req.current()); if (live) { setAuto(p.auto || null); setErr(''); } }
+      catch (e) { if (live) setErr((e as Error).message); }
+    }, 900);
+    return () => { live = false; window.clearTimeout(t); };
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  if (err) return <div className="auto-ctx muted tiny">Couldn't check the context: {err}</div>;
+  if (!auto) return null;
+  const picked = auto.codex.filter((c) => c.why.startsWith('picked, also'));
+  const autoCodex = auto.codex.filter((c) => !c.why.startsWith('picked'));
+  return (
+    <div className={`auto-ctx ${open ? 'open' : ''}`}>
+      <button className="auto-ctx-line" onClick={() => setOpen(!open)} aria-expanded={open} title="What is sent with your message without you adding it">
+        <span className="muted tiny">Sent automatically:</span>
+        {autoCodex.length > 0 && <span className="auto-chip">Codex ×{autoCodex.length}</span>}
+        {auto.sections.slice(0, 4).map((x, i) => <span key={i} className="auto-chip">{x.label.length > 28 ? x.label.slice(0, 27) + '…' : x.label}</span>)}
+        {auto.sections.length > 4 && <span className="auto-chip">+{auto.sections.length - 4}</span>}
+        {auto.history > 0 && <span className="auto-chip">{auto.history} earlier message{auto.history === 1 ? '' : 's'}</span>}
+        {picked.length > 0 && <span className="auto-chip warn" title="You picked these, but they would be sent anyway">⚠ {picked.length} picked twice</span>}
+        <span className="muted tiny">~{auto.tokens.toLocaleString()} tokens {open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <div className="auto-ctx-body">
+          {auto.codex.length > 0 && (
+            <div><b className="small">Codex</b>
+              <ul>{auto.codex.map((c) => <li key={c.name} className={c.why.startsWith('picked, also') ? 'warn' : ''}>{c.name} <span className="muted tiny">· {c.why}</span></li>)}</ul>
+            </div>
+          )}
+          {auto.sections.length > 0 && (
+            <div><b className="small">From the prompt and your picks</b>
+              <ul>{auto.sections.map((x, i) => <li key={i}>{x.label} <span className="muted tiny">· {x.words.toLocaleString()} words</span></li>)}</ul>
+            </div>
+          )}
+          <p className="muted tiny">{auto.history > 0 ? `${auto.history} earlier message(s) of this thread are sent too. ` : ''}Mentioning a codex name (or alias) in your message adds that entry. Only add context under <button className="link-btn tiny" onClick={onPick}>Inputs & context</button> that isn't listed here.</p>
+        </div>
+      )}
+    </div>
   );
 }

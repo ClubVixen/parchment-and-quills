@@ -31,6 +31,8 @@ export type CodexEntry = {
   name: string;
   aliases: string[];
   tags: string[];
+  /** Characters: speaker tags for script lines ("FANG", "FANG (V.O.)"), offered by the ":" autocomplete in Write. */
+  scriptNames?: string[];
   description: string;
   research?: string;
   alwaysInclude?: boolean;
@@ -45,6 +47,8 @@ export type Novel = {
   tense: string;
   pov: Pov;
   povReminder?: boolean;
+  /** Branching story (choices, ⑂ Map): 'auto' (default) turns on when the text has choice tags. */
+  branching?: 'auto' | 'on' | 'off';
   voices?: NovelVoices;
   createdAt: string;
   updatedAt: string;
@@ -92,6 +96,7 @@ export type ContextItem =
   | { type: 'act'; id: string }
   | { type: 'outline' }
   | { type: 'manuscript' }
+  | { type: 'storyMap' }
   | { type: 'text'; text: string };
 
 export type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string; reasoning?: string; model?: string; createdAt: string };
@@ -108,7 +113,27 @@ export type Thread = {
   messages: ChatMessage[];
 };
 
+export type Provider = 'local' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom';
+export type Connection = { baseUrl: string; apiKey: string; model: string };
+export type CustomOption = { value: string; definition: string };
+
+export type SavedConnection = {
+  id: string; name: string; provider: Provider; baseUrl: string; apiKey: string; model: string;
+  effort: string; temperature: number | null; maxTokens: number | null;
+};
+
 export type Settings = {
+  provider: Provider;
+  /** Saved connection per provider, so switching keeps each one's key and model. */
+  connections: Partial<Record<Provider, Connection>>;
+  /** Named connections you can switch between (provider, server, key, model and generation settings). */
+  savedConnections: SavedConnection[];
+  /** Id of the saved connection in use, '' when the current settings aren't one of them. */
+  activeConnection: string;
+  /** Claude only: '' (model default) | low | medium | high | xhigh | max. */
+  effort: string;
+  /** Your own answers for prompt inputs (e.g. genres) with a definition sent to the AI; keyed by input name. */
+  customOptions: Record<string, CustomOption[]>;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -130,7 +155,15 @@ export type TtsSettings = {
   exaggeration: number | null;
   cfgWeight: number | null;
   temperature: number | null;
+  /** ElevenLabs voice settings; null = the voice's own default. */
+  stability: number | null;
+  similarity: number | null;
+  style: number | null;
+  speakerBoost: boolean;
+  speed: number | null;
 };
+
+export type Voice = { id: string; name: string; category?: string; previewUrl?: string; description?: string };
 
 /** Voice per speaker for read-aloud. `characters` maps codex entry id -> voice id. */
 export type NovelVoices = { narrator?: string; characters?: Record<string, string> };
@@ -188,4 +221,13 @@ export type GenerateRequest = {
   context?: ContextItem[];
   target?: EditTarget;
   task: Task;
+};
+
+/** What a request sends without being asked: codex entries (and why), prompt sections, earlier chat messages. */
+export type AutoContext = {
+  codex: { name: string; why: string }[];
+  sections: { tag: string; label: string; words: number }[];
+  history: number;
+  words: number;
+  tokens: number;
 };

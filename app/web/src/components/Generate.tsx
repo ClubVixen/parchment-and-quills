@@ -141,6 +141,8 @@ function InputField({ inp, value, onChange, context, setContext }: {
   inp: PromptInput; value: string | string[] | undefined; onChange: (v: string | string[]) => void; context: ContextItem[]; setContext: (c: ContextItem[]) => void;
 }) {
   const { novel } = useWorkspace();
+  const { settings } = useApp();
+  const customs = settings?.customOptions?.[inp.name] || [];
   const types = inp.types;
   const options = types.includes('dropdown') ? inp.options || [] : [];
   const allowText = types.includes('text');
@@ -178,7 +180,8 @@ function InputField({ inp, value, onChange, context, setContext }: {
   }
 
   const str = Array.isArray(value) ? value.join('\n') : value || '';
-  const isOption = options.includes(str);
+  const own = allowText && options.length ? customs : [];
+  const isOption = options.includes(str) || own.some((o) => o.value === str);
   const groups = groupOptions(options);
   const asSelect = options.length > 8 || groups.size > 1;
   return (
@@ -186,6 +189,7 @@ function InputField({ inp, value, onChange, context, setContext }: {
       {!!options.length && (asSelect ? (
         <select className="input" value={isOption ? str : ''} onChange={(e) => onChange(e.target.value)}>
           <option value="">{allowText ? 'Choose… (or type your own below)' : 'Choose…'}</option>
+          {own.length > 0 && <optgroup label="Your own">{own.map((o) => <option key={o.value} value={o.value}>{o.value}</option>)}</optgroup>}
           {[...groups].map(([group, opts]) => (group
             ? <optgroup key={group} label={group}>{opts.map((o) => <option key={o} value={o}>{o}</option>)}</optgroup>
             : opts.map((o) => <option key={o} value={o}>{o}</option>)))}
@@ -197,8 +201,37 @@ function InputField({ inp, value, onChange, context, setContext }: {
         </div>
       ))}
       {allowText && (options.length
-        ? <input className="input" value={isOption ? '' : str} placeholder={inp.placeholder || 'Your own…'} onChange={(e) => onChange(e.target.value)} />
+        ? <input className="input" value={options.includes(str) ? '' : str} placeholder={inp.placeholder || `Your own ${inp.name.toLowerCase()}…`} onChange={(e) => onChange(e.target.value)} />
         : <textarea className="input" rows={3} value={str} placeholder={inp.placeholder || inp.description} onChange={(e) => onChange(e.target.value)} />)}
+      {allowText && options.length > 0 && str.trim() && !options.includes(str) && <CustomDefinition name={inp.name} value={str.trim()} />}
+    </div>
+  );
+}
+
+/** Define your own answer (e.g. a genre that isn't in the list): saved for reuse and sent to the AI with it. */
+function CustomDefinition({ name, value }: { name: string; value: string }) {
+  const { settings, setSettings } = useApp();
+  const list = settings?.customOptions?.[name] || [];
+  const saved = list.find((o) => o.value.toLowerCase() === value.toLowerCase());
+  const [def, setDef] = useState(saved?.definition || '');
+  const [state, setState] = useState<'' | 'saving' | 'saved'>('');
+  useEffect(() => { setDef(saved?.definition || ''); setState(''); }, [value, saved?.definition]);
+  const store = async (next: typeof list) => {
+    setState('saving');
+    const s = await api.saveSettings({ customOptions: { ...(settings?.customOptions || {}), [name]: next } });
+    setSettings(s); setState('saved');
+  };
+  return (
+    <div className="custom-def">
+      <label className="small">What “{value}” means <span className="muted">(sent to the AI with it)</span>
+        <textarea className="input" rows={3} value={def} onChange={(e) => { setDef(e.target.value); setState(''); }}
+          placeholder={name === 'Genre' ? 'e.g. A branching visual-novel romance: player choices, sibling rivalry, slow burn, darkly comic narration…' : 'Describe it for the AI…'} />
+      </label>
+      <div className="row">
+        <button className="btn small" disabled={state === 'saving' || (!!saved && saved.definition === def)} onClick={() => store([...list.filter((o) => o !== saved), { value, definition: def }])}>{saved ? 'Save definition' : `Save “${value}” to the list`}</button>
+        {saved && <button className="btn small ghost danger" onClick={() => store(list.filter((o) => o !== saved))}>Remove from list</button>}
+        {state === 'saved' && <span className="muted small">Saved.</span>}
+      </div>
     </div>
   );
 }
@@ -210,6 +243,7 @@ export function contextLabel(novel: ReturnType<typeof useWorkspace>['novel'], c:
   switch (c.type) {
     case 'outline': return 'Novel outline (all summaries)';
     case 'manuscript': return 'Full manuscript';
+    case 'storyMap': return 'Choice map (choices, flags, routes)';
     case 'codex': return `Codex: ${novel.codex.find((e) => e.id === c.id)?.name || '?'}`;
     case 'scene': { const r = scenes.find((s) => s.scene.id === c.id); return r ? `Scene text: ${sceneLabel(r)}` : 'Scene (deleted)'; }
     case 'sceneSummary': { const r = scenes.find((s) => s.scene.id === c.id); return r ? `Summary: ${sceneLabel(r)}` : 'Summary (deleted)'; }
@@ -230,7 +264,7 @@ export function ContextPicker({ value, onChange }: { value: ContextItem[]; onCha
 
   const add = () => {
     let item: ContextItem | null = null;
-    if (kind === 'outline' || kind === 'manuscript') item = { type: kind };
+    if (kind === 'outline' || kind === 'manuscript' || kind === 'storyMap') item = { type: kind };
     else if (kind === 'text') item = text.trim() ? { type: 'text', text } : null;
     else if (pick) item = { type: kind, id: pick } as ContextItem;
     if (item) onChange([...value, item]);
@@ -250,6 +284,7 @@ export function ContextPicker({ value, onChange }: { value: ContextItem[]; onCha
           <select className="input inline" value={kind} onChange={(e) => { setKind(e.target.value as ContextItem['type']); setPick(''); }}>
             <option value="outline">Novel outline (all summaries)</option>
             <option value="manuscript">Full manuscript</option>
+            <option value="storyMap">Choice map (choices, flags, routes)</option>
             <option value="act">An act (full text)</option>
             <option value="chapter">A chapter (full text)</option>
             <option value="scene">A scene (full text)</option>

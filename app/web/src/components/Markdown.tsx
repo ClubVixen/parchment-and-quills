@@ -8,12 +8,28 @@ export function Markdown({ text }: { text: string }) {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
-    if (line.startsWith('```')) {
+    if (line.trim().startsWith('```')) {
+      const indent = line.match(/^\s*/)![0].length;
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].startsWith('```')) body.push(lines[i++]);
+      while (i < lines.length && !lines[i].trim().startsWith('```')) body.push(lines[i++].slice(indent));
       i++;
       out.push(<pre key={out.length} className="md-code">{body.join('\n')}</pre>);
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      const rows: string[][] = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        const cells = lines[i++].trim().slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+      }
+      const [head, ...body] = rows;
+      out.push(
+        <div key={out.length} className="md-table-wrap"><table className="md-table">
+          <thead><tr>{head.map((c, k) => <th key={k}>{inline(c)}</th>)}</tr></thead>
+          <tbody>{body.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c)}</td>)}</tr>)}</tbody>
+        </table></div>,
+      );
       continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)/);
@@ -24,7 +40,7 @@ export function Markdown({ text }: { text: string }) {
       while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
         let item = lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, '');
         i++;
-        while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) item += ' ' + lines[i++].trim();
+        while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i]) && !lines[i].trim().startsWith('```')) item += ' ' + lines[i++].trim();
         items.push(item);
       }
       const List = ordered ? 'ol' : 'ul';
@@ -39,7 +55,7 @@ export function Markdown({ text }: { text: string }) {
     }
     if (/^(-{3,}|\*{3,})$/.test(line.trim())) { out.push(<hr key={out.length} />); i++; continue; }
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|>|\s*([-*+]|\d+[.)])\s+)/.test(lines[i])) para.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|\s*```|>|\s*\||\s*([-*+]|\d+[.)])\s+)/.test(lines[i])) para.push(lines[i++]);
     out.push(<p key={out.length}>{para.map((p, k) => <Fragment key={k}>{k > 0 && <br />}{inline(p)}</Fragment>)}</p>);
   }
   return <div className="md">{out}</div>;

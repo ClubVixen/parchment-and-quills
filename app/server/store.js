@@ -35,6 +35,11 @@ const novelDir = (id) => {
 
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULT_SETTINGS = {
+  provider: 'local', // see PROVIDERS in ai.js
+  connections: {}, // provider -> { baseUrl, apiKey, model }, so switching providers keeps each one's key
+  savedConnections: [], // named connections to switch between: { id, name, provider, baseUrl, apiKey, model, effort, temperature, maxTokens }
+  activeConnection: '', // id of the saved connection in use ('' = none)
+  effort: '', // Claude only: low | medium | high | xhigh | max ('' = model default)
   baseUrl: 'http://192.168.0.48:8000/v1',
   apiKey: 'novelcrafter-local',
   model: 'GLM-5.3-Flash',
@@ -53,11 +58,18 @@ const DEFAULT_SETTINGS = {
     exaggeration: null,
     cfgWeight: null,
     temperature: null,
+    // ElevenLabs voice settings ('' / null = the voice's own defaults)
+    stability: null,
+    similarity: null,
+    style: null,
+    speakerBoost: true,
+    speed: null,
   },
+  customOptions: {}, // prompt input name -> [{ value, definition }] (e.g. your own genres, described for the AI)
 };
 export const getSettings = () => {
   const saved = readJson(SETTINGS_FILE, {});
-  return { ...DEFAULT_SETTINGS, ...saved, tts: { ...DEFAULT_SETTINGS.tts, ...(saved.tts || {}) } };
+  return { ...DEFAULT_SETTINGS, ...saved, tts: { ...DEFAULT_SETTINGS.tts, ...(saved.tts || {}) }, connections: { ...(saved.connections || {}) }, savedConnections: [...(saved.savedConnections || [])], customOptions: { ...(saved.customOptions || {}) } };
 };
 export function saveSettings(patch) {
   const cur = getSettings();

@@ -4,6 +4,8 @@ import type { Act, Chapter, Scene } from '../types';
 import { blankChapter, blankScene, chapterNumber, chapterWords, moveItem, newId, sceneWords } from '../util';
 import { SceneCodexChips, SceneMenu, useSummarizer } from '../components/SceneTools';
 import { AutoTextarea } from '../components/AutoTextarea';
+import { hasBranching, parseScene } from '../branching';
+import { ChoiceChips } from '../components/Choices';
 
 export function PlanView() {
   const { novel, update } = useWorkspace();
@@ -76,7 +78,7 @@ function ChapterCard({ chapter, actIndex, index, filter }: { chapter: Chapter; a
 }
 
 function SceneCard({ scene, number }: { scene: Scene; number: number }) {
-  const { update, focusScene } = useWorkspace();
+  const { update, focusScene, novel } = useWorkspace();
   const { trigger, ui } = useSummarizer(scene);
   const set = (fn: (s: Scene) => void) => update((n) => { for (const a of n.acts) for (const c of a.chapters) for (const s of c.scenes) if (s.id === scene.id) fn(s); });
   return (
@@ -94,6 +96,7 @@ function SceneCard({ scene, number }: { scene: Scene; number: number }) {
           {(scene.beats || []).filter((b) => b.text.trim()).map((b) => <li key={b.id}>{b.text}</li>)}
         </ol>
       )}
+      {hasBranching(novel) && <ChoiceChips {...parseScene(scene)} />}
       <SceneCodexChips scene={scene} />
       {scene.pov && <div className="muted tiny">POV: {scene.pov.type}{scene.pov.character ? ` – ${scene.pov.character}` : ''}</div>}
     </div>

@@ -1,0 +1,62 @@
+{
+  "title": "The Keeper's Daughter (branching demo)",
+  "author": "Parchment & Quills example",
+  "description": "A small two-route story that uses every part of the choice markup: choices with responses, tones, meters, flags, an event with its own choice, a route split, game overs and endings. Load it with: node tools/load-example.mjs examples/branching-demo.json",
+  "acts": [
+    {
+      "title": "Prologue — The Lamp (shared)",
+      "chapters": [
+        {
+          "title": "P1 — The Letter",
+          "scenes": [
+            {
+              "title": "A letter with no stamp",
+              "summary": "Ida finds a letter under the lighthouse door. Choice 1 (responses; reading it alone sets READ THE LETTER).",
+              "text": "[CG: the lighthouse kitchen at dawn, salt on the window, a kettle that never quite boils]\n\nIDA (V.O.): Dad says the lamp is the only honest thing on this coast. It tells every ship exactly where the rocks are, and it never asks for thanks.\n\n[SFX: paper sliding under a door]\n\nIDA (V.O.): The letter has no stamp. It has my name, spelled right, which nobody on this island bothers to do.\n\n[CHOICE 1 — THE LETTER]\nDAD (O.S.): Ida? Was that the door?\n\nA) (KIND) Show it to Dad straight away.\n[RESULT: TRUST +1]\nDAD: ...That's your mother's hand.\nIDA (V.O.): He reads it twice and folds it into his shirt pocket, over his heart, where he keeps things he is scared of.\n\nB) (SLY) Hide it in the oilskin coat and read it alone.\n[RESULT: TRUST -1, SECRET +1. SET: READ THE LETTER]\nIDA (V.O.): The handwriting is my mother's. I knew it would be.\nIDA (V.O.): Tonight. The Marguerite. Keep the light on for me.\nIDA: Nobody. Just the wind, Dad.\n\nC) (RECKLESS) Read it out loud on the gallery, in the wind.\n[RESULT: SECRET +9 — see below]\n[GAME OVER - GONE WITH THE WIND]\n[CG: the letter lifting off the rail, one white bird, gone]\nIDA (V.O.): Some things you only get to read once. I didn't even get to read it that.\n[RETURN TO TITLE]\n\n[CONTINUE]\n\nIDA (V.O.): Breakfast is porridge and the shipping forecast. Neither of us listens to either."
+            }
+          ]
+        },
+        {
+          "title": "P2 — The Storm Warning",
+          "scenes": [
+            {
+              "title": "Barometer falling",
+              "summary": "A storm is coming and a boat is out. If Ida read the letter, Dad goes up to the lamp and she gets a moment alone (event with its own choice). Then the branch: choice 3.",
+              "text": "[CG: the barometer needle sinking, Dad tapping it like that will help]\n\nDAD: Fishing boat went out at four. The Marguerite. She's not back.\n\n[IF READ THE LETTER — Dad leaves; Ida is alone with what she knows]\nIDA (V.O.): The Marguerite. The letter said the Marguerite.\nDAD: I'm going up to trim the wick. Don't touch the radio.\n[SFX: boots on the iron stairs, going up and up]\n\n[CHOICE 2 — THE RADIO]\nA) (HONEST) Leave the radio alone. He asked.\n[RESULT: TRUST +1]\nIDA (V.O.): I sit on my hands. It's harder than rowing.\n\nB) (SLY) Call the Marguerite on channel 16.\n[RESULT: SECRET +1. SET: CALLED THE BOAT]\nRADIO: ...Ida? Is that you? Keep the light on, love. Keep it on.\nIDA (V.O.): Her voice is exactly the size I remembered.\n\n[CONTINUE]\n\n[ELSE]\nIDA (V.O.): Dad says the name of the boat like it's just a boat.\n[END IF]\n\n[IF CALLED THE BOAT]\nDAD: Who's been on the radio? The dial's moved.\n[SUSPICION +1]\n[END IF]\n\n[CHOICE 3 — THE LAMP]\n\nA) (BRAVE) Keep the lamp burning and row out to meet the boat.\n[RESULT: TRUST +1. → ROUTE STORM. Dad shouts after you, and then he stops shouting and starts helping.]\n\nB) (CAREFUL) Stay with the lamp. Let the light do the work.\n[RESULT: TRUST +2. → ROUTE CALM. You sit with your hand on the warm brass all night, which is a kind of rowing too.]\n\nC) (STUPID) Turn the lamp off so the boat has to come in close to find you.\n[RESULT: TRUST -9 — see below]\n\n[GAME OVER - DARK COAST]\n[CG: the rocks, black water, no light anywhere]\nIDA (V.O.): The lamp only ever had one job.\n[RETURN TO TITLE]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "ROUTE STORM — Into the Weather",
+      "chapters": [
+        {
+          "title": "S3 — The Rowing Boat",
+          "scenes": [
+            {
+              "title": "Oars and lightning",
+              "summary": "Ida rows into the storm and finds the Marguerite on the rocks. Choice 4; an extra option if she called the boat.",
+              "text": "[CG: a small boat climbing a grey wall of water]\n\nIDA (V.O.): Behind me the lamp swings its arm across the sea, over and over, like Dad waving.\n\n[CHOICE 4 — THE ROPE]\n\nA) (BRAVE) Throw the rope to the woman in the yellow coat.\n[RESULT: TRUST +1]\nIDA (V.O.): She catches it on the second try. She has my hands.\n\nB) (SLY) Throw it to the skipper first; he can pull you both in.\n[RESULT: SECRET -1]\nSKIPPER: You'll be the keeper's girl, then. And she'll be— well. You know who she is.\n\nC) (KIND) [IF CALLED THE BOAT] Shout the words she said on the radio back to her.\n[RESULT: TRUST +2]\nMUM: Keep the light on. You kept it on.\n\n[CONTINUE]\n\n[SCREEN: END — \"THE LAMP AND THE ROPE\" · ROUTE STORM]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "ROUTE CALM — Keeping the Light",
+      "chapters": [
+        {
+          "title": "C3 — Morning",
+          "scenes": [
+            {
+              "title": "A knock at first light",
+              "summary": "The boat comes in on the light. Someone knocks. Choice 4. What Dad says depends on whether Ida read the letter.",
+              "text": "[CG: the lighthouse door, pale morning, a figure in a yellow coat]\n\nIDA (V.O.): The Marguerite came in at six, on the light, exactly where it should. Then somebody knocked.\n\n[IF NOT READ THE LETTER]\nDAD: Ida. There's something I should have told you about that letter.\n[END IF]\n\n[CHOICE 4 — THE DOOR]\n\nA) (KIND) Open it.\n[RESULT: TRUST +1]\nMUM: Ida. You spelled it right too, didn't you. On everything.\n\nB) (CAREFUL) Let Dad open it.\n[RESULT: TRUST +1, SECRET +1]\nIDA (V.O.): I watch from the stairs, and I see his face first, and that tells me everything.\n\n[CONTINUE]\n\n[SCREEN: END — \"FIRST LIGHT\" · ROUTE CALM]"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

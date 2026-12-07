@@ -4,6 +4,7 @@ import { CODEX_TYPES, type CodexEntry, type CodexType } from '../types';
 import { entryRegex, flatScenes, mentionCount, newId, sceneLabel, sceneText } from '../util';
 import { TagInput } from './TagInput';
 import { ChangeCard } from './Changes';
+import { defaultScriptName } from '../script';
 
 const TYPE_LABEL: Record<CodexType, string> = { character: 'Characters', location: 'Locations', object: 'Objects', lore: 'Lore', subplot: 'Subplots', other: 'Other' };
 const TYPE_ICON: Record<CodexType, string> = { character: '👤', location: '📍', object: '🗝', lore: '📜', subplot: '🧵', other: '◆' };
@@ -76,6 +77,7 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
   const proposals = changes.filter((c) => c.status === 'pending' && c.kind === 'codexEntry' && c.entryId === id);
   const [tab, setTab] = useState<'details' | 'research' | 'mentions'>('details');
   const [aliasText, setAliasText] = useState(entry?.aliases.join(', ') || '');
+  const [scriptText, setScriptText] = useState(entry?.scriptNames?.join(', ') || '');
   const count = useMemo(() => (entry ? mentionCount(entry, novel) : 0), [entry, novel]);
   if (!entry) return null;
 
@@ -106,6 +108,12 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
               <label>Aliases / Nicknames <span className="muted small">(comma separated; all names are detected in your prose and chats)</span>
                 <input className="input" value={aliasText} onChange={(e) => { setAliasText(e.target.value); set((x) => { x.aliases = splitList(e.target.value); }); }} />
               </label>
+              {entry.type === 'character' && (
+                <label>Script names <span className="muted small">(comma separated, e.g. FANG, FANG (V.O.); typing <b>:</b> at the start of a line in Write offers them, most used first)</span>
+                  <input className="input" value={scriptText} placeholder={defaultScriptName(entry)}
+                    onChange={(e) => { setScriptText(e.target.value); set((x) => { x.scriptNames = splitList(e.target.value).map((s) => s.toUpperCase()); }); }} />
+                </label>
+              )}
               <div className="field">
                 <div className="field-head"><b>Tags</b> <span className="muted small">(type to pick from tags you've used; Enter or comma adds)</span></div>
                 <TagInput value={entry.tags} known={novel.codex.filter((e) => e.id !== id).flatMap((e) => e.tags)} onChange={(tags) => set((x) => { x.tags = tags; })} />

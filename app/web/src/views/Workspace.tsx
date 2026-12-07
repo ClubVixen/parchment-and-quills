@@ -12,6 +12,8 @@ import { HistoryPanel } from '../components/History';
 import { PlanView } from './PlanView';
 import { WriteView } from './WriteView';
 import { ChatView } from './ChatView';
+import { MapView } from './MapView';
+import { hasBranching, hasBranchingText } from '../branching';
 import { ReadView } from './ReadView';
 
 type SaveState = 'saved' | 'unsaved' | 'saving' | 'error';
@@ -173,6 +175,7 @@ export function Workspace({ novelId, mode }: { novelId: string; mode: Mode }) {
     changes, reloadChanges, decideChanges, openChanges: () => setChangesOpen(true),
   };
   const pendingCount = changes.filter((c) => c.status === 'pending').length;
+  const branching = hasBranching(novel);
 
   return (
     <Ctx.Provider value={state}>
@@ -202,9 +205,9 @@ export function Workspace({ novelId, mode }: { novelId: string; mode: Mode }) {
           <div className="main-bar">
             {!sidebarOpen && <button className="icon-btn" title="Show sidebar" onClick={() => setSidebarOpen(true)}>⇥</button>}
             <div className="segmented">
-              {(['plan', 'write', 'read', 'chat'] as Mode[]).map((m) => (
+              {(['plan', 'write', 'read', 'chat', ...(branching ? ['map'] : [])] as Mode[]).map((m) => (
                 <button key={m} className={mode === m ? 'active' : ''} onClick={() => navigate(`/novel/${novelId}/${m}`)}>
-                  {m === 'plan' ? '▦ Plan' : m === 'write' ? '✎ Write' : m === 'read' ? '📖 Read' : '💬 Chat'}
+                  {m === 'plan' ? '▦ Plan' : m === 'write' ? '✎ Write' : m === 'read' ? '📖 Read' : m === 'map' ? '⑂ Map' : '💬 Chat'}
                 </button>
               ))}
             </div>
@@ -219,6 +222,7 @@ export function Workspace({ novelId, mode }: { novelId: string; mode: Mode }) {
             {mode === 'write' && <WriteView />}
             {mode === 'read' && <ReadView />}
             {mode === 'chat' && <ChatView />}
+            {mode === 'map' && <MapView />}
           </div>
         </section>
         {codexId && <CodexEditor key={`${codexId}:${changes.filter((c) => c.status === 'accepted').length}`} id={codexId} onClose={() => setCodexId(null)} />}
@@ -299,6 +303,14 @@ function NovelSettings({ onClose }: { onClose: () => void }) {
               <input className="input" placeholder="Name (optional, but helps the AI)" value={novel.pov.character} onChange={(e) => update((n) => { n.pov.character = e.target.value; })} />
             </label>
           )}
+          <div className="field">
+            <div className="field-head"><b>Branching story</b> <span className="muted small">Choices, flags and routes, for games and visual novels: adds the ⑂ Map tab, the Choices panel in Write and the choice rules for the AI.</span></div>
+            <select className="input" value={novel.branching || 'auto'} onChange={(e) => update((n) => { n.branching = e.target.value as Novel['branching']; })}>
+              <option value="auto">Automatic: on when the book has choices ({hasBranchingText(novel) ? 'it does, so on' : "it doesn't yet, so off"})</option>
+              <option value="on">On</option>
+              <option value="off">Off (choice tags stay in the text, just not shown as a game)</option>
+            </select>
+          </div>
           <label className="check">
             <input type="checkbox" checked={novel.povReminder !== false} onChange={(e) => update((n) => { n.povReminder = e.target.checked; })} />
             Remind the AI of this point of view in every request (so a first-person book never comes back in third person unless you ask)

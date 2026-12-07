@@ -255,3 +255,23 @@ export function moveItem<T>(list: T[], from: number, to: number) {
 
 
 export const LANGUAGES = ['General English', 'US English', 'UK English', 'Australian English', 'Canadian English', 'French', 'German', 'Spanish'];
+
+export const MIRROR_PROPS = ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
+  'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'letterSpacing',
+  'lineHeight', 'textTransform', 'wordSpacing', 'textIndent', 'textAlign', 'tabSize', 'overflowWrap', 'wordBreak'] as const;
+
+/** Where character `pos` of a textarea sits, in pixels from the textarea's top-left (a hidden mirror copy measures it). */
+export function caretOffset(el: HTMLTextAreaElement, pos: number) {
+  const cs = getComputedStyle(el);
+  const div = document.createElement('div');
+  for (const p of MIRROR_PROPS) (div.style as unknown as Record<string, string>)[p] = cs[p];
+  Object.assign(div.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', height: 'auto' });
+  div.textContent = el.value.slice(0, pos);
+  const span = document.createElement('span');
+  span.textContent = el.value.slice(pos, pos + 1) || '.';
+  div.appendChild(span);
+  document.body.appendChild(div);
+  const out = { top: span.offsetTop - el.scrollTop, left: span.offsetLeft, height: span.offsetHeight || parseFloat(cs.lineHeight) || 20 };
+  div.remove();
+  return out;
+}

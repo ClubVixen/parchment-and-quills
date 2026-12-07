@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fmtEffect, hasBranching, parseLines, storyGraph } from '../branching';
+import { ChoiceCard, CondChips, EndingCard, FlagChip } from '../components/Choices';
 import { useWorkspace } from './Workspace';
 import type { Change } from '../types';
+import type { SceneBranching } from '../branching';
+
+const NO_BRANCHING: SceneBranching = { choices: [], endings: [], events: [], markers: [], sets: [], effects: [] };
 import { ChangeButtons, newChaptersAfter, newScenesAfter, ProseDiff, sceneChanges } from '../components/Changes';
 import { changeLabel, sceneWithChanges } from '../changes';
 import { beatColor, chapterNumber, chapterWords, paragraphs, textBlocks, serializeScene } from '../util';
@@ -36,12 +41,21 @@ function loadFmt(): Fmt {
 /** Distraction-free reading of the manuscript, one chapter or the whole book, with read-aloud. */
 export function ReadView() {
   const { novel, readChapterId, focusScene, changes } = useWorkspace();
+  const branching = hasBranching(novel);
   const [showAi, setShowAi] = useState(true);
   const chapterIds = novel.acts.flatMap((a) => a.chapters.map((c) => c.id));
   const chapters = novel.acts.flatMap((a, ai) => a.chapters.map((c) => ({ c, ai })));
   const [chapterId, setChapterId] = useState<string>(readChapterId || chapters[0]?.c.id || '');
   const [fmt, setFmt] = useState<Fmt>(loadFmt);
   const [menu, setMenu] = useState(false);
+  const graph = useMemo(() => storyGraph(novel), [novel]);
+  // A route chip in a choice opens that route's first chapter.
+  const goRoute = (actId: string) => {
+    const a = novel.acts.find((x) => x.id === actId);
+    if (!a?.chapters[0]) return;
+    setChapterId(a.chapters[0].id);
+    document.querySelector('.main-content')?.scrollTo(0, 0);
+  };
   const [listening, setListening] = useState(false);
   const [reading, setReading] = useState<number | null>(null);
   const [seek, setSeek] = useState<{ para: number; n: number } | null>(null);
@@ -154,13 +168,44 @@ export function ReadView() {
                       return (
                         <div key={b.id}>
                           {label}
-                          {paragraphs(b.text).map((p) => {
-                            const n = para++;
-                            return (
-                              <p key={n} data-para={n} className={reading === n ? 'reading' : ''}
-                                onClick={listening ? () => setSeek({ para: n, n: Date.now() }) : undefined}>{p}</p>
-                            );
-                          })}
+                          {(() => {
+                            // Choice markup shows as a dropdown card; its lines still count as paragraphs for read-aloud.
+                            const lines = paragraphs(b.text);
+                            const { choices, endings, events, markers } = branching ? parseLines(lines) : NO_BRANCHING;
+                            const out = [];
+                            for (let i = 0; i < lines.length;) {
+                              const ch = choices.find((c) => c.line === i);
+                              if (ch) {
+                                const n0 = para;
+                                para += ch.lineCount;
+                                out.push(<div key={`c${i}`} data-para={n0} className="read-choice"><ChoiceCard choice={ch} graph={graph} onRoute={goRoute} /></div>);
+                                i += ch.lineCount;
+                                continue;
+                              }
+                              const end = endings.find((e) => e.line === i);
+                              const mk = markers.find((x) => x.line === i);
+                              const n = para++;
+                              if (mk) {
+                                // Event and flag tags show as small labelled bars instead of raw brackets.
+                                const ev = 'event' in mk ? events[mk.event] : undefined;
+                                out.push(<div key={`m${i}`} data-para={n} className={`read-marker ${mk.kind}`}>
+                                  {mk.kind === 'if' && ev && <>⚑ Only <CondChips cond={ev.cond} graph={graph} />{ev.cond.note && <span className="muted"> — {ev.cond.note}</span>}</>}
+                                  {mk.kind === 'else' && ev && <>⚑ Otherwise (not {ev.cond.raw.toLowerCase()})</>}
+                                  {mk.kind === 'endif' && <>end of the “if”</>}
+                                  {mk.kind === 'set' && <>The story {mk.unset ? 'forgets' : 'remembers'} <FlagChip name={mk.flag} mode={mk.unset ? 'unset' : 'set'} /></>}
+                                  {mk.kind === 'effect' && mk.effects.map((e, k) => <span key={k} className={`br-effect ${e.delta > 0 ? 'up' : 'down'}`}>{fmtEffect(e)}</span>)}
+                                  {mk.kind === 'continue' && <>↩ continues</>}
+                                </div>);
+                                i++;
+                                continue;
+                              }
+                              if (end) out.push(<div key={`e${i}`} data-para={n}><EndingCard ending={end} color={graph.routes.find((r) => r.name === end.route)?.color} /></div>);
+                              else out.push(<p key={n} data-para={n} className={reading === n ? 'reading' : ''}
+                                onClick={listening ? () => setSeek({ para: n, n: Date.now() }) : undefined}>{lines[i]}</p>);
+                              i++;
+                            }
+                            return out;
+                          })()}
                         </div>
                       );
                     })}

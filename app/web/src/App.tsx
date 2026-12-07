@@ -32,7 +32,7 @@ function useHash() {
   return hash;
 }
 
-export type Mode = 'plan' | 'write' | 'read' | 'chat';
+export type Mode = 'plan' | 'write' | 'read' | 'chat' | 'map';
 
 export function App() {
   const hash = useHash();
@@ -66,7 +66,7 @@ export function TopNav({ active }: { active: 'novels' | 'prompts' | 'settings' |
         <a className={active === 'prompts' ? 'pill active' : 'pill'} href="#/prompts">Prompts</a>
         <a className={active === 'settings' ? 'pill active' : 'pill'} href="#/settings">AI Connection</a>
       </nav>
-      <div className="topnav-right muted small">{settings ? `${settings.model} · ${settings.baseUrl.replace(/^https?:\/\//, '')}` : ''}</div>
+      <div className="topnav-right muted small">{settings ? `${settings.model} · ${settings.provider && settings.provider !== 'local' ? settings.provider : settings.baseUrl.replace(/^https?:\/\//, '')}` : ''}</div>
       <a href="#/profile" className={`profile-link ${active === 'profile' ? 'active' : ''}`} title="Your profile">
         <Avatar size={34} />
         <span className="small">{settings?.userName || 'Profile'}</span>

@@ -1,4 +1,4 @@
-import type { AudioScript, Change, FunctionDoc, GenerateRequest, HistoryEntry, Novel, NovelSummary, Prompt, PromptMessage, Settings, Thread } from './types';
+import type { AutoContext, AudioScript, Change, FunctionDoc, GenerateRequest, HistoryEntry, Novel, NovelSummary, Prompt, PromptMessage, Provider, Settings, Thread, Voice } from './types';
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -24,10 +24,13 @@ function errorText(t: string, status: number): string {
   }
 }
 
+export type PromptPreviewData = { messages: PromptMessage[]; codex: string[]; auto?: AutoContext };
+
 export const api = {
   settings: () => call<Settings>('GET', '/settings'),
   saveSettings: (s: Partial<Settings>) => call<Settings>('PUT', '/settings', s),
   models: () => call<{ id: string; maxLen: number | null }[]>('GET', '/models'),
+  providers: () => call<Record<Provider, { label: string; baseUrl: string; model: string }>>('GET', '/providers'),
   prompts: () => call<Prompt[]>('GET', '/prompts'),
   saveCustomPrompts: (list: Prompt[]) => call<Prompt[]>('PUT', '/prompts/custom', list),
   templateFunctions: () => call<FunctionDoc[]>('GET', '/template-functions'),
@@ -56,7 +59,7 @@ export const api = {
   removeCover: (id: string) => call<{ cover: null }>('DELETE', `/novels/${id}/cover`),
   coverUrl: (id: string, v: number) => `/api/novels/${id}/cover?v=${v}`,
 
-  voices: () => call<{ id: string; name: string }[]>('GET', '/tts/voices'),
+  voices: () => call<Voice[]>('GET', '/tts/voices'),
   audioScript: (id: string, chapterId: string) => call<AudioScript>('GET', `/novels/${id}/audio/${chapterId}`),
   saveOverrides: (id: string, chapterId: string, overrides: Record<string, string>) => call<AudioScript>('PUT', `/novels/${id}/audio/${chapterId}`, { overrides }),
   aiSpeakers: (id: string, chapterId: string) => call<AudioScript & { labelled: number }>('POST', `/novels/${id}/audio/${chapterId}/ai`),
@@ -67,7 +70,7 @@ export const api = {
     return URL.createObjectURL(await res.blob());
   },
 
-  preview: (req: GenerateRequest) => call<{ messages: PromptMessage[]; codex: string[] }>('POST', '/preview', req),
+  preview: (req: GenerateRequest) => call<PromptPreviewData>('POST', '/preview', req),
 };
 
 export type StreamHandlers = {

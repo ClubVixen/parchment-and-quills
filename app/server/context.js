@@ -3,6 +3,7 @@
 import { renderTemplate, tidy } from './template.js';
 import { codexXml, createFunctions, esc, lastWords, mentionedIds, OutlineItem, sceneText } from './functions.js';
 import { effectiveInputs, findComponent } from './inputs.js';
+import { hasBranching, storyMapText } from '../shared/branching.js';
 
 export { codexXml, mentionedIds, sceneText };
 const words = (text) => (text || '').split(/\s+/).filter(Boolean);
@@ -54,6 +55,7 @@ export function resolveContext(novel, items = []) {
   for (const item of items) {
     if (item.type === 'codex') codexIds.push(item.id);
     else if (item.type === 'outline') { const s = storySoFar(novel, null); if (s) xml.push(s.replace('storySoFar>', 'novelOutline>').replace('</storySoFar>', '</novelOutline>')); }
+    else if (item.type === 'storyMap') { const m = storyMapText(novel); if (m) xml.push(`<choiceMap>\n${m}\n</choiceMap>`); }
     else if (item.type === 'manuscript') xml.push(`<manuscript>\n${flat.map(sceneXml).join('\n')}\n</manuscript>`);
     else if (item.type === 'scene') { const f = flat.find((x) => x.scene.id === item.id); if (f) xml.push(sceneXml(f)); }
     else if (item.type === 'sceneSummary') { const f = flat.find((x) => x.scene.id === item.id); if (f?.scene.summary) xml.push(`<sceneSummary title="${esc(`Chapter ${f.chapterNo} - ${f.scene.title || `Scene ${f.sceneNo}`}`)}">${f.scene.summary}</sceneSummary>`); }
@@ -66,6 +68,76 @@ export function resolveContext(novel, items = []) {
     } else if (item.type === 'text' && item.text?.trim()) xml.push(item.text.trim());
   }
   return { xml, codexIds };
+}
+
+// ---------- branching stories ----------
+
+/** How choice markup works, for the AI (the author's guide is docs/branching-guide.md). */
+export const BRANCHING_RULES = `<choiceMarkup>
+This story is an interactive game with choices. The app reads bracket tags in the scene text to build the choice map, so every choice, option, result, response and event must be written in exactly this format. Each tag goes on its own line.
+
+A complete choice looks like this (copy this shape):
+
+[CHOICE 2 — THE FIRST MOVE]
+VERA: It's on the house.
+
+A) (CUTE) Take the coffee. "Thanks. It's good."
+[RESULT: ATTACH +1, RISK -1]
+VERA: Oh! Good. Good good good.
+
+B) (CRUEL) "Three horns and a nametag. He really went for the hall monitor."
+[RESULT: ATTACH +1. SET: MOCKED VERA]
+VERA laughs first, which means she'll hurt alone later.
+
+C) (PUSH) [IF KNOWS THE NAME] "Vera Lantz, right? Greenhouse Census?"
+[RESULT: SUSPECT +1]
+VERA: How do you know that?
+
+[CONTINUE]
+
+NASER comes back from the bathroom.
+
+How it works:
+- [CHOICE n — TITLE] starts a choice. Lines between it and option A) are the set-up.
+- A) B) C) D) are the options, one letter each, in order. (TONE) and [IF condition] after the letter are optional.
+- [RESULT: …] goes on the line directly under its option: meter changes (CAPITALISED WORD +1 / -2), SET: FLAG NAME (or Flag: FLAG NAME), UNSET: FLAG NAME, → ROUTE NAME for a route jump, "see below" when a game over follows, and an optional short note.
+- The lines under a result, up to the next option letter, are that option's response: what plays right after the player picks it.
+- [CONTINUE] goes on its own line after the LAST option's response. It is where every option rejoins the shared story. Whenever options have responses, the choice must end with [CONTINUE].
+- [IF condition — note] … [ELSE] … [END IF] is an event: text that only plays when the condition holds, for consequences of earlier choices. It may contain its own choice. Conditions: a flag (KNOWS THE NAME), NOT KNOWS THE NAME, METER >= 3, CHOSE 1D, joined with AND / OR.
+- [SET: FLAG] / [UNSET: FLAG] / [METER +1] on their own line change state from the story itself.
+- A game over follows the option whose result says "see below": [GAME OVER - TITLE], its lines, then [RETURN TO TITLE].
+- [SCREEN: END — "TITLE" · ROUTE X] is an ending. Acts titled "ROUTE …" are routes; the other acts are the shared story.
+
+Rules when you write or edit:
+- Keep every option of every choice. Never drop, merge or renumber options unless the author asks. If you rewrite a choice, write all of it, from the [CHOICE] line through [CONTINUE], with every option.
+- Keep the tags exactly as shown: same brackets, capitals and order. Do not turn them into Markdown, lists, bold text or headings.
+- Use the exact flag names from the <choiceMap> when you check a flag. A flag that is set but never checked, or checked but never set, is a loose end worth pointing out.
+</choiceMarkup>`;
+
+const TAGGED = /\[(CHOICE|RESULT|IF|ELSE|END IF|CONTINUE|SET|UNSET|GAME OVER)\b|^[A-Z]\)\s/im;
+
+/**
+ * Branching text for the system prompt of any task: chats on a branching novel get the rules and the choice map
+ * (the map is left out when the author already picked it as context); writing and rewriting tasks get the rules
+ * when the text they work on has choice tags, so a "rephrase" or "continue" keeps every option.
+ */
+export function branchingFor(novel, task, context = []) {
+  if (!hasBranching(novel)) return '';
+  const mapPicked = context.some((c) => c.type === 'storyMap');
+  if (task.kind === 'chat') return branchingContext(novel, { withMap: !mapPicked });
+  const scene = task.sceneId && flatScenes(novel).find((f) => f.scene.id === task.sceneId)?.scene;
+  if (!scene) return '';
+  let text = '';
+  if (task.kind === 'replace') text = scene.blocks.find((b) => b.id === task.blockId)?.text.slice(task.start, task.end) || '';
+  else if (task.kind === 'beat') text = scene.blocks.map((b) => b.text || '').join('\n') + '\n' + (scene.beats.find((b) => b.id === task.beatId)?.text || '');
+  return TAGGED.test(text) ? BRANCHING_RULES : '';
+}
+
+/** The story map plus the markup rules, for chats about a branching novel. */
+export function branchingContext(novel, { withMap = true } = {}) {
+  if (!hasBranching(novel)) return '';
+  const map = withMap ? storyMapText(novel) : '';
+  return `${BRANCHING_RULES}${map ? `\n\n<choiceMap>\n${map}\n</choiceMap>` : ''}`;
 }
 
 // ---------- point of view reminder ----------
@@ -209,6 +281,25 @@ function povFor(novel, scene) {
 }
 
 /**
+ * Your own answers to an input (a custom genre, say) can carry a definition, saved in AI Connection settings.
+ * The AI gets "Name (definition)" so it knows what you mean.
+ */
+export function withDefinitions(inputs, defs, settings) {
+  const saved = settings?.customOptions || {};
+  const out = { ...inputs };
+  for (const d of defs) {
+    const list = saved[d.name];
+    if (!list?.length || out[d.name] == null) continue;
+    const expand = (v) => {
+      const hit = list.find((o) => o.value.trim().toLowerCase() === String(v).trim().toLowerCase());
+      return hit?.definition?.trim() ? `${hit.value} (${hit.definition.trim()})` : v;
+    };
+    out[d.name] = Array.isArray(out[d.name]) ? out[d.name].map(expand) : expand(out[d.name]);
+  }
+  return out;
+}
+
+/**
  * Render `prompt` for a task.
  * task: { kind:'beat', sceneId, beatId } | { kind:'summary', sceneId } | { kind:'replace', sceneId, blockId, start, end }
  *     | { kind:'chat', history:[{role,content}], message } | { kind:'beatsFromText', sceneId }
@@ -258,6 +349,7 @@ export function buildMessages({ novel: original, settings, prompt, prompts, task
   }
 
   const inputDefs = effectiveInputs(prompt, prompts);
+  inputs = withDefinitions(inputs, inputDefs, settings);
   // A scene picked in an input (e.g. "Scene Beats from Summary") also counts for codex detection.
   for (const d of inputDefs.filter((x) => x.types.includes('scene'))) {
     const m = /^scene:(.+)$/.exec(String(inputs[d.name] || ''));
@@ -286,5 +378,7 @@ export function buildMessages({ novel: original, settings, prompt, prompts, task
     for (const h of task.history || []) if (h.content?.trim()) messages.push({ role: h.role, content: h.content });
     messages.push({ role: 'user', content: contents.message });
   }
-  return { messages, codex: codexEntries.map((e) => e.name) };
+  const why = (e) => (extra.codexIds.includes(e.id) ? (e.alwaysInclude ? 'picked, also always included' : 'picked')
+    : e.alwaysInclude ? 'always included' : scene?.codexIds?.includes(e.id) ? 'linked to this scene' : 'mentioned');
+  return { messages, codex: codexEntries.map((e) => e.name), codexWhy: codexEntries.map((e) => ({ name: e.name, why: why(e) })) };
 }

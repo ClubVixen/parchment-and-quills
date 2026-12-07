@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../App';
 import { useWorkspace } from './Workspace';
 import type { Beat, Prompt, Scene, TextBlock } from '../types';
-import { beatColor, blankScene, chapterNumber, flatScenes, mentions, mergeBlocks, newId, sceneWords, serializeScene, textBlocks } from '../util';
+import { beatColor, blankScene, caretOffset, chapterNumber, flatScenes, mentions, mergeBlocks, newId, sceneWords, serializeScene, textBlocks } from '../util';
 import { AutoTextarea } from '../components/AutoTextarea';
+import { ScriptField } from '../components/ScriptField';
+import { sceneLooks, type LineLook } from '../script';
 import { SceneCodexChips, SceneMenu, useSceneOps, useSummarizer } from '../components/SceneTools';
 import { BeatsFromTextDialog } from '../components/BeatsFromText';
 import { ChangeButtons, ChangeCard, newChaptersAfter, newScenesAfter, PendingInsert, ProseDiff, sceneChanges } from '../components/Changes';
 import { sceneWithChanges } from '../changes';
+import { hasBranching, lineLocations, parseScene, storyGraph, type ChoicePoint, type StoryEvent } from '../branching';
+import { ChoiceCard, EndingCard, EventCard } from '../components/Choices';
+import { ChoiceEditor, EventEditor } from '../components/BranchEditors';
 import { ContextPicker, defaultInputs, GenerateDialog, ModelSelect, promptInputs, Reasoning, useGeneration, type DialogResult, type Inputs } from '../components/Generate';
 
 type Caret = { blockId: string; pos: number } | null;
@@ -151,8 +156,10 @@ function SceneEditor({ scene, number, chapterNo }: { scene: Scene; number: numbe
   const [openBeat, setOpenBeat] = useState<{ id: string; mode: 'edit' | 'ai' } | null>(null);
   const beats = scene.beats || [];
   const blocks = textBlocks(scene);
-  const { changes } = useWorkspace();
+  const { changes, novel } = useWorkspace();
   const proposals = sceneChanges(changes, scene.id);
+  // Colours for choices, events and script lines (only blocks that have any get the backdrop).
+  const looks = useMemo(() => sceneLooks(scene, novel), [scene, novel.branching, novel.codex]); // eslint-disable-line react-hooks/exhaustive-deps
   const rewrite = proposals.find((c) => c.kind === 'revision');
   const passages = proposals.filter((c) => c.kind === 'passage');
   const [showRewrite, setShowRewrite] = useState(true);
@@ -177,6 +184,7 @@ function SceneEditor({ scene, number, chapterNo }: { scene: Scene; number: numbe
         {ui}
         <BeatPanel scene={scene} open={openBeat} setOpen={setOpenBeat} onJump={jump}
           onAdd={(text, mode) => { const id = beatOps.addBeat(text); setOpenBeat({ id, mode }); }} />
+        <SceneChoices scene={scene} />
         <SceneCodexChips scene={scene} />
         <div className="row wrap">
           <SceneMenu scene={scene} onSummarize={trigger} />
@@ -206,7 +214,7 @@ function SceneEditor({ scene, number, chapterNo }: { scene: Scene; number: numbe
           const sectionStart = !!b.beatId && blocks[i - 1]?.beatId !== b.beatId;
           const beatNo = beats.findIndex((x) => x.id === b.beatId) + 1;
           return (
-            <TextBlockEditor key={b.id} scene={scene} block={b} caret={caret}
+            <TextBlockEditor key={b.id} scene={scene} block={b} caret={caret} looks={looks.get(b.id)?.some((l) => l.kind || l.bars.length) ? looks.get(b.id) : undefined}
               color={beatColor(scene, b.beatId)} flashing={!!b.beatId && flash === b.beatId}
               tag={sectionStart && beatNo ? { no: beatNo, text: beats[beatNo - 1].text } : null}
               onTag={() => { if (b.beatId) { setOpenBeat({ id: b.beatId, mode: 'edit' }); jump(b.beatId); } }}
@@ -240,8 +248,8 @@ function guidedInputs(p: Prompt, guide: string): Inputs {
   return inputs;
 }
 
-function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onNewBeat }: {
-  scene: Scene; block: TextBlock; caret: React.MutableRefObject<Caret>; color: string; flashing: boolean;
+function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onNewBeat, looks }: {
+  scene: Scene; block: TextBlock; caret: React.MutableRefObject<Caret>; color: string; flashing: boolean; looks?: LineLook[];
   tag: { no: number; text: string } | null; onTag: () => void; onNewBeat: (id: string) => void;
 }) {
   const ops = useSceneOps();
@@ -260,15 +268,38 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
 
   const track = () => {
     const el = ta.current;
-    if (!el) return;
+    // Only the focused textarea changes the selection: typing a guide in the toolbar (or the phone keyboard
+    // opening and closing) must not clear it.
+    if (!el || document.activeElement !== el) return;
     caret.current = { blockId: block.id, pos: el.selectionStart };
     setSel(el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : null);
   };
-  // Keep the selection while the user types a guide or picks a beat in the toolbar.
-  const blurLater = () => setTimeout(() => {
-    const active = document.activeElement;
-    if (!bar.current?.contains(active) && active !== ta.current) setSel(null);
-  }, 150);
+  // The toolbar stays until you click somewhere else (outside it and this text) or press Escape.
+  useEffect(() => {
+    if (!sel) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t || bar.current?.contains(t) || t === ta.current || t.closest?.('.modal-backdrop')) return;
+      setSel(null);
+    };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !dialog) setSel(null); };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+  }, [!!sel, dialog]);
+  // Put the toolbar just above the highlighted text (below it when that would hide under the top bar).
+  useLayoutEffect(() => {
+    const el = ta.current, b = bar.current;
+    if (!sel || !el || !b) return;
+    const start = caretOffset(el, sel.start), end = caretOffset(el, sel.end);
+    const h = b.offsetHeight, w = b.offsetWidth;
+    const above = el.offsetTop + start.top - h - 6;
+    const header = document.querySelector('.write-tools')?.getBoundingClientRect().bottom ?? 56;
+    const below = el.getBoundingClientRect().top + start.top - h - 6 < header + 4;
+    b.style.top = `${below ? el.offsetTop + end.top + end.height + 6 : above}px`;
+    const pw = (el.offsetParent as HTMLElement | null)?.clientWidth ?? el.clientWidth;
+    b.style.left = `${Math.max(0, Math.min(pw - w, el.offsetLeft + start.left - 24))}px`;
+  }, [sel?.start, sel?.end, !!job]);
 
   const reqFor = (r: DialogResult, range: { start: number; end: number }) => ({
     novelId: novel.id, promptId: r.promptId, inputs: r.inputs, model: r.model || undefined, context: r.context,
@@ -318,20 +349,23 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
       {sel && !job && (
         <div className="sel-toolbar" ref={bar}>
           <input className="guide-input" placeholder="Guide it (optional) – e.g. more tension, add her fear…" value={guide}
-            onChange={(e) => setGuide(e.target.value)} onBlur={blurLater} />
+            onChange={(e) => setGuide(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && replacePrompts[0]) { e.preventDefault(); quick(replacePrompts[0]); } }} />
           {replacePrompts.map((p) => <button key={p.id} className="btn tiny" onMouseDown={(e) => e.preventDefault()} onClick={() => quick(p)} title={guide.trim() ? `${p.name}, guided` : `${p.name} (auto)`}>{p.name}</button>)}
           <button className="btn tiny ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => setDialog({ promptId: replacePrompts[0]?.id })}>Tweak…</button>
-          <select className="beat-assign" value="" onChange={(e) => assign(e.target.value)} onBlur={blurLater} title="Ascribe the highlighted paragraphs to a beat">
+          <select className="beat-assign" value="" onChange={(e) => assign(e.target.value)} title="Ascribe the highlighted paragraphs to a beat">
             <option value="">∿ Beat…</option>
             {beats.map((b, i) => <option key={b.id} value={b.id}>{i + 1}. {b.text.slice(0, 60) || '(untitled)'}</option>)}
             <option value="new">＋ New beat from selection</option>
             {block.beatId && <option value="none">Remove from beat</option>}
           </select>
           <span className="muted tiny">{block.text.slice(sel.start, sel.end).split(/\s+/).filter(Boolean).length} words</span>
+          <button className="btn tiny ghost" title="Close (Esc)" onClick={() => setSel(null)}>✕</button>
         </div>
       )}
-      <AutoTextarea
+      <ScriptField
         ref={ta}
+        novel={novel}
+        looks={looks}
         className="prose"
         placeholder={block.beatId ? 'Write this beat…' : 'Start writing…'}
         value={block.text}
@@ -339,7 +373,7 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
         onSelect={track}
         onKeyUp={track}
         onClick={track}
-        onBlur={() => { if (ta.current) caret.current = { blockId: block.id, pos: ta.current.selectionStart }; blurLater(); }}
+        onBlur={() => { if (ta.current) caret.current = { blockId: block.id, pos: ta.current.selectionStart }; }}
       />
       {dialog && sel && (
         <GenerateDialog kind="replace" title="Rewrite selection" initial={{ promptId: dialog.promptId, inputs: guidedInputs(prompts.find((p) => p.id === dialog.promptId)!, guide) }}
@@ -519,6 +553,61 @@ function BeatAI({ scene, beat, onDone }: { scene: Scene; beat: Beat; onDone: () 
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------- side panel: choices (branching stories) ----------
+
+/** The scene's events and choices as dropdowns, with jumps to the markup and editors to change or add them. */
+function SceneChoices({ scene }: { scene: Scene }) {
+  const { novel } = useWorkspace();
+  const parsed = useMemo(() => parseScene(scene), [scene]);
+  const { choices, endings, events } = parsed;
+  const graph = useMemo(() => storyGraph(novel), [novel]);
+  const [editing, setEditing] = useState<{ kind: 'choice'; choice: ChoicePoint | null } | { kind: 'event'; event: StoryEvent | null } | null>(null);
+  if (!hasBranching(novel)) return null;
+
+  // Select the markup line in the textarea and scroll to it.
+  const jump = (line: number) => {
+    const loc = lineLocations(scene)[line];
+    const b = loc && textBlocks(scene).find((x) => x.id === loc.blockId);
+    const ta = b && document.querySelector<HTMLTextAreaElement>(`#blk-${b.id} textarea`);
+    if (!b || !ta || !loc) return;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(loc.start, loc.end);
+    const box = ta.getBoundingClientRect();
+    const y = box.top + (loc.start / Math.max(1, b.text.length)) * box.height;
+    document.querySelector('.main-content')?.scrollBy({ top: y - window.innerHeight / 3, behavior: 'smooth' });
+  };
+  const items = [
+    ...events.map((ev) => ({ line: ev.line, el: (
+      <div key={`ev${ev.line}`}>
+        <EventCard ev={ev} graph={graph} compact onEdit={() => setEditing({ kind: 'event', event: ev })} />
+        <button className="link-btn tiny" onClick={() => jump(ev.line)}>Jump to text ↧</button>
+      </div>
+    ) })),
+    ...choices.map((c) => ({ line: c.line, el: (
+      <div key={`c${c.line}`}>
+        <ChoiceCard choice={c} graph={graph} events={events} compact onEdit={() => setEditing({ kind: 'choice', choice: c })} />
+        <button className="link-btn tiny" onClick={() => jump(c.line)}>Jump to text ↧</button>
+      </div>
+    ) })),
+    ...endings.map((e) => ({ line: e.line, el: <EndingCard key={`e${e.line}`} ending={e} /> })),
+  ].sort((x, y) => x.line - y.line);
+
+  return (
+    <div className="gutter-section">
+      <div className="gutter-head">
+        <span>Choices{choices.length ? ` · ${choices.length}` : ''}{events.length ? ` · ${events.length} if` : ''}</span>
+        <div className="grow" />
+        <button className="link-btn" onClick={() => setEditing({ kind: 'choice', choice: null })} title="Add a choice at the end of this scene">+ Choice</button>
+        <button className="link-btn" onClick={() => setEditing({ kind: 'event', event: null })} title="Add an event: story that only plays when a condition holds">+ Event</button>
+      </div>
+      {!items.length && <div className="muted tiny">No choices in this scene.</div>}
+      {items.map((x) => x.el)}
+      {editing?.kind === 'choice' && <ChoiceEditor scene={scene} choice={editing.choice} graph={graph} nextNo={graph.choiceCount + 1} onClose={() => setEditing(null)} />}
+      {editing?.kind === 'event' && <EventEditor scene={scene} event={editing.event} graph={graph} onClose={() => setEditing(null)} />}
     </div>
   );
 }

@@ -3,8 +3,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.js';
-import { buildMessages, editingInstructions, povInstruction } from './context.js';
-import { listModels, streamChat } from './ai.js';
+import { branchingFor, buildMessages, editingInstructions, povInstruction } from './context.js';
+import { listModels, PROVIDERS, streamChat } from './ai.js';
 import { listVoices, synthesize } from './tts.js';
 import { aiSpeakers, getScript, saveScript } from './audio.js';
 import { effectiveInputs, normalizeInput } from './inputs.js';
@@ -53,6 +53,7 @@ function send(res, status, data) {
 route('GET', '/api/settings', () => store.getSettings());
 route('PUT', '/api/settings', ({ body }) => store.saveSettings(body));
 route('GET', '/api/models', async () => listModels(store.getSettings()));
+route('GET', '/api/providers', () => PROVIDERS);
 route('GET', '/api/prompts', () => allPrompts());
 route('GET', '/api/template-functions', () => functionDocs());
 route('PUT', '/api/prompts/custom', ({ body }) => {
@@ -197,7 +198,9 @@ function prepare(body) {
   const editing = task.kind === 'chat' ? editingInstructions(novel, body.target, built.codex) : '';
   // Summaries are always third person by design; everything else gets the book's POV spelled out.
   const pov = task.kind === 'summary' || task.kind === 'beatsFromText' ? '' : povInstruction(novel, task.sceneId || (body.target?.type === 'scene' ? body.target.id : null));
-  const extraSystem = [pov, editing].filter(Boolean).join('\n\n');
+  // Branching novels: every chat knows the choice markup and the story map; rewrites of tagged text know the markup.
+  const branching = task.kind === 'summary' || task.kind === 'beatsFromText' ? '' : branchingFor(novel, task, body.context || []);
+  const extraSystem = [pov, branching, editing].filter(Boolean).join('\n\n');
   if (extraSystem) {
     const sys = built.messages.find((m) => m.role === 'system');
     if (sys) sys.content += `\n\n${extraSystem}`;
@@ -206,9 +209,39 @@ function prepare(body) {
   return { settings, task, thread, ...built };
 }
 
+const SECTION_LABELS = {
+  storySoFar: 'Story so far', novelOutline: 'Novel outline', storyToCome: 'Story to come', manuscript: 'Full manuscript',
+  codex: 'Codex entries', sceneSummary: 'Scene summary', scene: 'Scene text', chapter: 'Chapter', act: 'Act', storyBeat: 'Story beat',
+  textBefore: 'Text before', textAfter: 'Text after', pointOfView: 'Point of view', persona: 'Your persona', storyMap: 'Book outline (scene refs)', choiceMap: 'Choice map (branching)', choiceMarkup: 'How to write choices (rules)',
+};
+const wordsIn = (t) => (t.match(/\S+/g) || []).length;
+/** The outer XML-ish sections of the rendered prompt, so the author sees what is sent without being asked for. */
+function promptSections(messages) {
+  const out = [];
+  for (const m of messages) {
+    if (m.role === 'assistant') continue; // earlier AI replies are listed as chat history
+    const re = /<([a-zA-Z][\w-]*)((?:\s[^<>]*)?)>/g;
+    let x;
+    while ((x = re.exec(m.content))) {
+      const tag = x[1];
+      const close = m.content.indexOf(`</${tag}>`, re.lastIndex);
+      if (close < 0) continue;
+      const title = x[2].match(/(?:title|name)="([^"]*)"/)?.[1];
+      const n = x[2].match(/number="([^"]*)"/)?.[1];
+      const words = wordsIn(m.content.slice(re.lastIndex, close));
+      re.lastIndex = close + tag.length + 3;
+      if (words < 15) continue; // format examples in the instructions, not context
+      out.push({ tag, label: `${SECTION_LABELS[tag] || tag}${n ? ` ${n}` : ''}${title ? `: ${title}` : ''}`, words });
+    }
+  }
+  return out;
+}
+
 route('POST', '/api/preview', ({ body }) => {
-  const { messages, codex } = prepare(body);
-  return { messages, codex };
+  const { messages, codex, codexWhy, task } = prepare(body);
+  const history = task.kind === 'chat' ? (task.history || []).filter((h) => h.content?.trim()).length : 0;
+  const words = messages.reduce((n, m) => n + wordsIn(m.content), 0);
+  return { messages, codex, auto: { codex: codexWhy, sections: promptSections(messages), history, words, tokens: Math.round(words * 1.35) } };
 });
 
 // Chat replies run as jobs that don't depend on the browser: if the page closes or the phone drops its
