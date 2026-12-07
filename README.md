@@ -44,7 +44,7 @@ The manuscript editor. Each beat's section has a coloured edge. The side panel l
 ![Write view](docs/screenshots/write.png)
 
 ### Rewrite a passage or assign it to a beat
-Highlight text to **Expand**, **Rephrase**, or **Shorten** it, with an optional guide for the AI. You can also attach the highlighted text to a beat.
+Highlight text to **Expand**, **Rephrase**, **Rewrite**, or **Shorten** it, with an optional guide for the AI. Rephrase keeps your wording and sentence shapes; Rewrite is free to fix bad grammar and clumsy sentences. You can also attach the highlighted text to a beat.
 
 ![Selection toolbar](docs/screenshots/rewrite.png)
 

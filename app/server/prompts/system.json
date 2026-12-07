@@ -200,6 +200,42 @@
     ]
   },
   {
+    "id": "sys-replace-rewrite",
+    "name": "Rewrite",
+    "kind": "replace",
+    "system": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are an expert prose editor.\n\nWhenever you're given text, rewrite it so it is correct, clear and reads well. Unlike a light rephrase, you are expected to fix what is wrong: grammar, spelling, punctuation, broken or run-on sentences, unclear or awkward wording, wrong word choice and clumsy sentence structure. Change words and restructure sentences as much as needed to make them good.\n\n{#if input('Instructions')}\nAlso follow these instructions: <instructions>{input('Instructions')}</instructions>\n{#endif}\n\nKeep the meaning, events and details, the narrator's and characters' voices, the tense and the point of view. Keep dialogue saying the same things. Do not add new events or information. Keep the length about the same unless the instructions say otherwise. Keep line breaks between paragraphs, and keep script lines (such as \"NAME: dialogue\") and bracket tags (such as [CHOICE …], A), [RESULT: …], [CONTINUE], [IF …]) exactly as they are, only fixing the text around them. Use {novel.language} spelling and grammar.\n\nOnly return the rewritten text, nothing else."
+      },
+      {
+        "role": "user",
+        "content": "{include(\"Novelcrafter/Personas\")}\n\n{include(\"Novelcrafter/Codex\")}\n{include(\"Novelcrafter/AdditionalContext\")}\n\n{pov}\n\n{#if either(hasTextAfter, hasTextBefore)}\n  For contextual information, refer to surrounding words in the scene, DO NOT REPEAT THEM:\n  {#if hasTextBefore}\n    <textBefore>\n    {wordsBefore(200)}\n    </textBefore>\n  {#endif}\n  {#if hasTextAfter}\n    <textAfter>\n    {wordsAfter(200)}\n    </textAfter>\n  {#endif}\n{#endif}\n\nText to rewrite:\n<text words=\"{wordCount(message)}\">\n{message}\n</text>"
+      }
+    ],
+    "inputs": [
+      {
+        "name": "Instructions",
+        "description": "Anything specific to fix or change? (optional)",
+        "mode": "single",
+        "required": false,
+        "types": [
+          "dropdown",
+          "text"
+        ],
+        "placeholder": "e.g. Make it sound less stiff",
+        "options": [
+          "Fix grammar and flow only",
+          "Make it clearer",
+          "Make it more vivid",
+          "Make it tighter",
+          "Make the dialogue sound natural"
+        ]
+      }
+    ]
+  },
+  {
     "id": "sys-replace-shorten",
     "name": "Shorten",
     "kind": "replace",
