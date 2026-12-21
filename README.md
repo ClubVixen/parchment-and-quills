@@ -107,11 +107,14 @@ forms that write them for you.
 
 ### In Write mode
 
-Choices and events are colour-coded as you type: the choice header and `[CONTINUE]` in purple, each option and its
-result and response in the option's tone colour, `[IF]` events with an amber bar down the side (nested events and
-choices get a bar each), stage directions in grey. The side panel lists the scene's choices and events as cards.
+Choices and events are colour-coded as you type: the choice header and `[CONTINUE]` in purple, a bar in the option's
+tone colour next to everything that belongs to that option, and an amber bar next to `[IF]` events.
 
-![Write mode with a colour-coded event and choice](docs/screenshots/write-colours.jpg)
+Branches fold while you write. **Branches** at the top sets it: *Open*, *Answers folded* (each answer is one line, so
+the main story reads in one go) or *All folded*. Click a folded line to open it, its badge in the margin to fold it
+again, or a letter on a folded choice to write along that one answer.
+
+![Write mode with one answer open and the others folded](docs/screenshots/write-colours.jpg)
 
 **Autocomplete** keeps names and tags consistent. The suggestion appears faded; **Tab** cycles to the next one,
 **Space** or **Enter** accepts it, **Esc** keeps what you typed:

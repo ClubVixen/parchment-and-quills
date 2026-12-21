@@ -155,9 +155,22 @@ Write mode helps with the tags as you type. A suggestion appears faded at the cu
 | `(` | after `A) ` | the tones you use, most used first |
 | Tab | inside `[RESULT: …]`, `[IF …]`, `[SET: …]` | your meters (`TRUST +1`), flags and routes, so names stay consistent |
 
-The text is colour-coded while you write: the choice header and `[CONTINUE]` in purple, each option with its result
-and response in the option's tone colour, `[IF]` events with an amber bar (nested ones get one bar each), stage
-directions in grey. A letter badge in the margin marks each option.
+The text is colour-coded while you write: the choice header and `[CONTINUE]` in purple, a bar in the option's tone
+colour next to everything that belongs to that option, an amber bar next to `[IF]` events (nested ones get one bar
+each), speaker names in blue, stage directions and results in grey.
+
+### Folding branches while you write
+
+**Branches** at the top of Write mode sets how much of the branching you see. The text itself never changes.
+
+* **Open**: everything in full.
+* **Answers folded** (the default): each answer of a choice is one line, so the main story reads in one go.
+* **All folded**: whole choices and `[IF]` parts are one line each.
+
+Click a folded line to open just that part, and the badge in the margin (`A`, ⑂, ⚑, ↩) to fold it again. On a folded
+choice, click a letter to write along that answer with the others folded. **＋ write here** adds text between two
+folded parts. The **Choices** list next to the scene (under it in a narrow window) goes to a choice or event and opens
+it; ▾ shows its details and editor. The app remembers what you folded in each book, in this browser.
 
 ## 6. Seeing and connecting it all
 

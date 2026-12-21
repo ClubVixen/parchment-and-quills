@@ -2,6 +2,7 @@
 // text block is coloured (choices, options, results, responses, [IF] events, speaker lines, stage directions).
 
 import type { CodexEntry, Novel, Scene } from './types';
+import type { Region } from './folds';
 import { hasBranching, lineLocations, parseLines, sceneLines, storyGraph, toneColor } from './branching';
 
 /** "FANG:" / "FANG (V.O.):" at the start of a line. */
@@ -83,13 +84,15 @@ export type LineLook = {
   kind: string; color?: string; badge?: string;
   /** Nesting: [IF] events and choices this line sits in, outermost first (each draws a bar on the left). */
   bars: string[];
+  /** Header or closing line of a part that can fold: the part's key (its badge folds it). */
+  fold?: string;
 };
 
 const IF_COLOR = '#b07a2a';
 const CHOICE_COLOR = '#7c6fd6';
 
 /** How each raw line of each text block in the scene looks: blockId -> one entry per line of block.text. */
-export function sceneLooks(scene: Scene, novel: Novel): Map<string, LineLook[]> {
+export function sceneLooks(scene: Scene, novel: Novel, regions: Region[] = []): Map<string, LineLook[]> {
   const blocks = scene.blocks.filter((b) => b.type === 'text');
   const out = new Map<string, LineLook[]>();
   for (const b of blocks) out.set(b.id, b.text.split('\n').map(() => ({ kind: '', bars: [] })));
@@ -130,7 +133,7 @@ export function sceneLooks(scene: Scene, novel: Novel): Map<string, LineLook[]> 
   for (const m of p.markers) {
     const look = lookOf(m.line);
     if (!look) continue;
-    if (m.kind === 'endif') { look.kind = 'if-end'; look.color = IF_COLOR; look.bars.pop(); }
+    if (m.kind === 'endif') { look.kind = 'if-end'; look.badge = '⚑'; look.color = IF_COLOR; look.bars.pop(); }
     else if (m.kind === 'set' || m.kind === 'effect') { look.kind = 'mark'; look.color = IF_COLOR; }
   }
   for (const c of p.choices) {
@@ -139,16 +142,23 @@ export function sceneLooks(scene: Scene, novel: Novel): Map<string, LineLook[]> 
       const look = lookOf(i);
       if (!look) continue;
       const l = lines[i];
-      if (i > c.line) look.bars.push(CHOICE_COLOR);
       if (i === c.line) { look.kind = 'ch-head'; look.badge = '⑂'; look.color = CHOICE_COLOR; continue; }
       const om = l.match(/^([A-Z])\)\s/);
-      if (om) { opt = c.options.find((o) => o.key === om[1]) || opt; look.kind = 'ch-opt'; look.badge = om[1]; look.color = toneColor(opt?.tone || ''); continue; }
+      if (om) opt = c.options.find((o) => o.key === om[1]) || opt;
+      // The bar takes the option's own colour, so it is clear which answer a line belongs to.
+      look.bars.push(opt && !/^\[(CONTINUE|END CHOICE)\b/i.test(l) ? toneColor(opt.tone || '') : CHOICE_COLOR);
+      if (om) { look.kind = 'ch-opt'; look.badge = om[1]; look.color = toneColor(opt?.tone || ''); continue; }
       if (/^\[RESULT\b/i.test(l)) { look.kind = 'ch-result'; look.color = toneColor(opt?.tone || ''); continue; }
       if (/^\[(GAME OVER|BRANCH:|RETURN TO TITLE)/i.test(l) || (opt?.gameOver && opt.gameOver.lines.includes(l) && !opt.response.includes(l))) { look.kind = 'ch-over'; continue; }
       if (/^\[(CONTINUE|END CHOICE)\b/i.test(l)) { look.kind = 'ch-cont'; look.badge = '↩'; look.color = CHOICE_COLOR; continue; }
       if (opt) { look.kind = `ch-resp${look.kind === 'speaker' ? ' speaker' : ''}`; look.color = toneColor(opt.tone || ''); }
       else look.kind = 'ch-prompt';
     }
+  }
+  for (const r of regions) {
+    const head = lookOf(r.line), end = r.kind === 'option' ? undefined : lookOf(r.endLine - 1);
+    if (head) head.fold = r.key;
+    if (end && (end.kind === 'if-end' || end.kind === 'ch-cont')) end.fold = r.key;
   }
   // Blank lines inside a choice or event keep its bars (and an option's colour), so sections read as one piece.
   for (const looksOf of out.values()) {

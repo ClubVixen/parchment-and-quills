@@ -757,21 +757,27 @@ h3.ol-head { cursor: default; }
 /* ---------- Write: script colouring and autocomplete ---------- */
 .script-field { position: relative; }
 .script-field > textarea { position: relative; z-index: 1; }
-.script-back { position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
+.script-back { position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none; color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; }
+/* The backdrop draws the text (so it can be coloured); the field on top only shows its cursor and selection. */
+.script-field.coloured > textarea { color: transparent; caret-color: var(--ink); }
+.script-field.coloured > textarea::selection { color: transparent; background: rgba(79, 124, 196, .28); }
+.sl-name { color: #4a5fa8; }
 .script-back .sl { position: relative; }
 .script-field.coloured .sl { margin-left: -12px; padding-left: 12px; }
-.sl.stage { background: rgba(128, 128, 128, .08); }
-.sl.speaker { background: linear-gradient(90deg, rgba(79, 124, 196, .07), transparent 60%); }
+.sl.stage { color: #858078; }
+.sl.ch-head, .sl.if-head { font-synthesis: none; }
 .sl.ch-head { background: color-mix(in srgb, var(--c) 18%, transparent); }
 .sl.ch-prompt { background: color-mix(in srgb, #7c6fd6 5%, transparent); }
 .sl.ch-opt { background: color-mix(in srgb, var(--c) 20%, transparent); }
-.sl.ch-result { background: color-mix(in srgb, var(--c) 9%, transparent); }
-.sl.ch-resp { background: color-mix(in srgb, var(--c) 5%, transparent); }
+.sl.ch-result, .sl.if-else, .sl.if-end, .sl.ch-cont, .sl.mark { color: #756f66; }
 .sl.ch-over { background: rgba(90, 90, 90, .14); }
 .sl.ch-cont { background: color-mix(in srgb, var(--c) 14%, transparent); }
 .sl.if-head { background: color-mix(in srgb, var(--c) 22%, transparent); }
 .sl.if-else, .sl.if-end { background: color-mix(in srgb, var(--c) 13%, transparent); }
 .sl.mark { background: color-mix(in srgb, var(--c) 9%, transparent); }
+.sl-badge.fold { pointer-events: auto; border: 0; padding: 0; cursor: pointer; height: 29px; top: 1px; border-radius: 10px; line-height: 17px; }
+.sl-badge.fold i { display: block; font-style: normal; font-size: 10px; line-height: 9px; }
+.sl-badge.fold:hover { filter: brightness(.85); }
 .sl-badge { position: absolute; left: -26px; top: calc((1.75em - 20px) / 2); width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: #fff;
   font: 700 11px/20px var(--sans); text-align: center; }
 .ac-ghost { position: absolute; z-index: 2; pointer-events: none; white-space: pre; font-family: var(--serif); font-size: 18px; color: var(--ink); opacity: .35; }
@@ -781,6 +787,34 @@ h3.ol-head { cursor: default; }
 .ac-list button.on { background: #7c6fd6; border-color: #7c6fd6; color: #fff; }
 .ac-list .tiny { padding: 0 4px; }
 .script-field.coloured > textarea, .script-field.coloured > .script-back { padding-left: 12px !important; }
+/* folded parts of a branching story */
+.write-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.fold-modes { display: flex; align-items: center; gap: 4px; }
+.fold-bar { display: flex; align-items: center; gap: 8px; margin: 5px 0; padding: 5px 10px; border-left: 4px solid var(--c); border-radius: 0 8px 8px 0; cursor: pointer;
+  background: color-mix(in srgb, var(--c) 8%, transparent); font: 13.5px/1.4 var(--sans); color: var(--ink); }
+.fold-bar:hover, .fold-bar:focus-visible { background: color-mix(in srgb, var(--c) 16%, transparent); }
+.fold-arrow { color: var(--c); }
+.fold-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-does { display: flex; gap: 4px; flex: none; }
+.fold-words { flex: none; color: var(--muted); font-size: 12px; }
+.fold-letters { display: flex; gap: 3px; }
+.fold-letter { flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%; padding: 0; color: #fff; font: 700 11px/22px var(--sans); text-align: center; }
+button.fold-letter { cursor: pointer; }
+button.fold-letter:hover { filter: brightness(.85); }
+.fold-gap { display: block; width: 100%; padding: 1px 0; border: 0; background: none; color: var(--muted); font: 12px var(--sans); text-align: left; cursor: pointer; opacity: .55; }
+.fold-gap:hover, .fold-gap:focus-visible { opacity: 1; background: var(--soft); }
+.branch-item.inside { padding-left: 12px; }
+.branch-row { display: flex; align-items: center; gap: 6px; }
+.branch-name { flex: 1; min-width: 0; padding: 2px 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.branch-name:hover { text-decoration: underline; }
+/* Narrow window: the choices list goes under the text, so nothing is given away before its scene. */
+@media (max-width: 1000px) {
+  .ms-scene { row-gap: 6px; }
+  .ms-scene-gutter { display: contents; }
+  .ms-scene-gutter > * { font-size: 13px; min-width: 0; }
+  .ms-scene-gutter > .gutter-choices { order: 2; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+  .fold-does, .write-tip { display: none; }
+}
 .saved-conns { display: grid; gap: 6px; padding: 10px 12px; margin-bottom: 6px; background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius); }
 .saved-conns p { margin: 0; }
 .jf-zoom { position: relative; }

@@ -2,7 +2,7 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } fr
 import type { Novel } from '../types';
 import { AutoTextarea } from './AutoTextarea';
 import { caretOffset, MIRROR_PROPS } from '../util';
-import { speakerNames, tagSuggestions, toneSuggestions, wordSuggestions, type LineLook } from '../script';
+import { SPEAKER, speakerNames, tagSuggestions, toneSuggestions, wordSuggestions, type LineLook } from '../script';
 
 type Props = Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> & {
   value: string;
@@ -10,7 +10,16 @@ type Props = Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' 
   novel: Novel;
   /** One entry per line of `value`: colours and badges drawn behind the text. */
   looks?: LineLook[];
+  /** Fold the part whose header or closing line has this key (its badge was clicked). */
+  onFold?: (key: string) => void;
 };
+
+/** A line as drawn behind the (see-through) field: speaker names coloured. Colour only, so it lines up exactly. */
+function Line({ text, look }: { text: string; look?: LineLook }) {
+  const m = look?.kind.includes('speaker') ? text.match(/^\s*/)![0] + (text.trimStart().match(SPEAKER)?.[1] ?? '') : '';
+  if (!m.trim()) return <>{text || '\u200b'}</>;
+  return <><span className="sl-name">{text.slice(0, m.length + 1)}</span>{text.slice(m.length + 1)}</>;
+}
 
 type Mode = {
   kind: 'speaker' | 'tag' | 'tone' | 'word';
@@ -29,12 +38,12 @@ const filterBy = (all: string[], text: string, skip = 0) => all.filter((s) => s.
 
 /**
  * The Write mode text field: an auto-growing textarea with
- * - a backdrop that colours choices, options (by tone), results, responses, [IF] events and speaker lines;
+ * - a backdrop that draws and colours choices, options (by tone), results, responses, [IF] events and speaker lines;
  * - autocomplete: ":" at the start of a line offers speaker tags, "[" offers bracket tags, "(" after "A) " offers
  *   tones, Tab inside [RESULT: …] / [IF …] / [SET: …] offers meters and flags. The suggestion shows faded;
  *   Tab cycles, Space or Enter accepts, Esc keeps what you typed.
  */
-export const ScriptField = forwardRef<HTMLTextAreaElement, Props>(function ScriptField({ value, onChange, novel, looks, onKeyDown, onBlur, onClick, ...rest }, outer) {
+export const ScriptField = forwardRef<HTMLTextAreaElement, Props>(function ScriptField({ value, onChange, novel, looks, onFold, onKeyDown, onBlur, onClick, ...rest }, outer) {
   const ta = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(outer, () => ta.current!);
   const back = useRef<HTMLDivElement>(null);
@@ -185,8 +194,10 @@ export const ScriptField = forwardRef<HTMLTextAreaElement, Props>(function Scrip
             const shadow = bars.map((c, k) => `inset ${(k + 1) * 4}px 0 0 ${c}`).join(', ');
             return (
               <div key={i} className={`sl ${look?.kind || ''}`} style={{ ['--c' as string]: look?.color || 'transparent', boxShadow: shadow || undefined, ['--indent' as string]: `${bars.length * 4}px` }}>
-                {look?.badge && <span className="sl-badge">{look.badge}</span>}
-                {l || '​'}
+                {look?.badge && (look.fold && onFold
+                  ? <button className="sl-badge fold" tabIndex={-1} title="Fold this part" onMouseDown={(e) => e.preventDefault()} onClick={() => onFold(look.fold!)}>{look.badge}<i>▾</i></button>
+                  : <span className="sl-badge">{look.badge}</span>)}
+                <Line text={l} look={look} />
               </div>
             );
           })}

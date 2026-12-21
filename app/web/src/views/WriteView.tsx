@@ -1,24 +1,35 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../App';
 import { useWorkspace } from './Workspace';
 import type { Beat, Prompt, Scene, TextBlock } from '../types';
 import { beatColor, blankScene, caretOffset, chapterNumber, flatScenes, mentions, mergeBlocks, newId, sceneWords, serializeScene, textBlocks } from '../util';
 import { AutoTextarea } from '../components/AutoTextarea';
 import { ScriptField } from '../components/ScriptField';
+import { FoldBar } from '../components/FoldBar';
+import { carryFolds, foldedIn, outerFolds, replacePiece, sceneRegions, splitPieces, useFolds, type FoldMode, type Folds, type Region, type TextPiece } from '../folds';
 import { sceneLooks, type LineLook } from '../script';
 import { SceneCodexChips, SceneMenu, useSceneOps, useSummarizer } from '../components/SceneTools';
 import { BeatsFromTextDialog } from '../components/BeatsFromText';
 import { ChangeButtons, ChangeCard, newChaptersAfter, newScenesAfter, PendingInsert, ProseDiff, sceneChanges } from '../components/Changes';
 import { sceneWithChanges } from '../changes';
-import { hasBranching, lineLocations, parseScene, storyGraph, type ChoicePoint, type StoryEvent } from '../branching';
-import { ChoiceCard, EndingCard, EventCard } from '../components/Choices';
+import { fmtCond, hasBranching, lineLocations, parseScene, storyGraph, type ChoicePoint, type StoryEvent } from '../branching';
+import { ChoiceCard, EventCard } from '../components/Choices';
 import { ChoiceEditor, EventEditor } from '../components/BranchEditors';
 import { ContextPicker, defaultInputs, GenerateDialog, ModelSelect, promptInputs, Reasoning, useGeneration, type DialogResult, type Inputs } from '../components/Generate';
 
 type Caret = { blockId: string; pos: number } | null;
+/** Put the cursor (or a selection) here once the text shows it: after unfolding, or a jump from the side panel. */
+type Goto = { blockId: string; start: number; end: number; scroll: boolean } | null;
+
+const FOLD_MODES: [FoldMode, string, string][] = [
+  ['none', 'Open', 'Show all branches in full'],
+  ['options', 'Answers folded', 'Each answer of a choice is one line, so the main story reads in one go'],
+  ['all', 'All folded', 'Choices and [IF] parts are one line each'],
+];
 
 export function WriteView() {
   const { novel, focusedSceneId, changes } = useWorkspace();
+  const folds = useFolds(novel.id);
   const [chapterFilter, setChapterFilter] = useState('');
   const chapterIds = novel.acts.flatMap((a) => a.chapters.map((c) => c.id));
   const [beatsFor, setBeatsFor] = useState<string | null>(null);
@@ -36,7 +47,13 @@ export function WriteView() {
           {chapters.map(({ c }) => <option key={c.id} value={c.id}>Chapter {chapterNumber(novel, c.id)}{c.title ? `: ${c.title}` : ''}</option>)}
         </select>
         <button className="btn small" onClick={() => setBeatsFor(chapterFilter || chapters[0]?.c.id || '')} title="Let the AI read existing chapters and add their beats">∿ Beats from text…</button>
-        <span className="muted small">Tip: highlight a passage to rewrite it or assign it to a beat.</span>
+        {hasBranching(novel) && (
+          <div className="fold-modes" role="group" aria-label="Branches">
+            <span className="muted small">Branches</span>
+            {FOLD_MODES.map(([m, label, title]) => <button key={m} className={`chip toggle ${folds.mode === m ? 'on' : ''}`} aria-pressed={folds.mode === m} title={title} onClick={() => folds.setMode(m)}>{label}</button>)}
+          </div>
+        )}
+        <span className="muted small write-tip">Tip: highlight a passage to rewrite it or assign it to a beat.</span>
       </div>
       {beatsFor !== null && <BeatsFromTextDialog chapterId={beatsFor} onClose={() => setBeatsFor(null)} />}
       <div className="manuscript">
@@ -56,7 +73,7 @@ export function WriteView() {
                   {ch.scenes.map((s, si) => (
                     <div key={s.id}>
                       {si > 0 && <div className="scene-divider">⟡</div>}
-                      <SceneEditor scene={s} number={si + 1} chapterNo={chapterNumber(novel, ch.id)} />
+                      <SceneEditor folds={folds} scene={s} number={si + 1} chapterNo={chapterNumber(novel, ch.id)} />
                       {newScenesAfter(changes, ch, s.id).map((c) => <PendingInsert key={c.id} change={c} />)}
                     </div>
                   ))}
@@ -147,7 +164,7 @@ function useBeatOps(sceneId: string) {
 
 // ---------- scene ----------
 
-function SceneEditor({ scene, number, chapterNo }: { scene: Scene; number: number; chapterNo: number }) {
+function SceneEditor({ scene, number, chapterNo, folds }: { folds: Folds; scene: Scene; number: number; chapterNo: number }) {
   const ops = useSceneOps();
   const beatOps = useBeatOps(scene.id);
   const { trigger, ui } = useSummarizer(scene);
@@ -159,12 +176,47 @@ function SceneEditor({ scene, number, chapterNo }: { scene: Scene; number: numbe
   const { changes, novel } = useWorkspace();
   const proposals = sceneChanges(changes, scene.id);
   // Colours for choices, events and script lines (only blocks that have any get the backdrop).
-  const looks = useMemo(() => sceneLooks(scene, novel), [scene, novel.branching, novel.codex]); // eslint-disable-line react-hooks/exhaustive-deps
+  const branching = hasBranching(novel);
+  const regions = useMemo(() => (branching ? sceneRegions(scene) : []), [scene, branching]);
+  const looks = useMemo(() => sceneLooks(scene, novel, regions), [scene, regions, novel.branching, novel.codex]); // eslint-disable-line react-hooks/exhaustive-deps
   const rewrite = proposals.find((c) => c.kind === 'revision');
   const passages = proposals.filter((c) => c.kind === 'passage');
   const [showRewrite, setShowRewrite] = useState(true);
   const passageKey = passages.map((c) => c.id).join();
   const preview = useMemo(() => (passages.length ? serializeScene(sceneWithChanges(scene, passages)) : ''), [scene, passageKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Folding: which parts are one line now, and the edits that open, close or move them.
+  const overrides = folds.of(scene.id);
+  const folded = outerFolds(regions, (r) => foldedIn(folds.mode, r, overrides));
+  const [goto, setGoto] = useState<Goto>(null);
+  const setFold = (r: Region, on: boolean) => folds.set(scene.id, { ...overrides, [r.key]: on });
+  /** Open a choice on one answer, with the other answers folded. */
+  const pick = (r: Region, option: string) => {
+    const next = { ...overrides, [r.key]: false };
+    for (const o of regions) if (o.parent === r.key) next[o.key] = o.option!.key !== option;
+    folds.set(scene.id, next);
+  };
+  /** Open everything around a line of the scene and select it. */
+  const reveal = (line: number) => {
+    const loc = lineLocations(scene)[line];
+    if (!loc) return;
+    const around = regions.filter((r) => r.line <= line && line < r.endLine);
+    folds.set(scene.id, { ...overrides, ...Object.fromEntries(around.map((r) => [r.key, false])) });
+    setGoto({ ...loc, scroll: true });
+  };
+  /** A piece of a block was edited: put it back between the folds and keep the folds where they were. */
+  const editPiece = (block: TextBlock, piece: TextPiece, value: string, caretAt: number) => {
+    const { text, at } = replacePiece(block.text, piece, value);
+    ops.edit(scene.id, (s) => { const b = s.blocks.find((x) => x.id === block.id); if (b) b.text = text; });
+    if (!branching) return;
+    const after = sceneRegions({ ...scene, blocks: scene.blocks.map((b) => (b.id === block.id ? { ...b, text } : b)) });
+    const isFolded = (r: Region, o: Record<string, boolean>) => foldedIn(folds.mode, r, o);
+    const next = carryFolds(overrides, regions, after, { blockId: block.id, before: block.text, after: text, caret: at + caretAt }, isFolded);
+    if (JSON.stringify(next) !== JSON.stringify(overrides)) folds.set(scene.id, next);
+    // The fields are cut differently now (a part appeared, opened or went away): keep the cursor in its place.
+    const shape = (rs: Region[], o: Record<string, boolean>) => outerFolds(rs, (r) => isFolded(r, o)).map((r) => r.key).join('\n');
+    if (shape(after, next) !== shape(regions, overrides)) setGoto({ blockId: block.id, start: at + caretAt, end: at + caretAt, scroll: false });
+  };
 
   const jump = (beatId: string) => {
     const first = blocks.find((b) => b.beatId === beatId);
@@ -184,7 +236,7 @@ function SceneEditor({ scene, number, chapterNo }: { scene: Scene; number: numbe
         {ui}
         <BeatPanel scene={scene} open={openBeat} setOpen={setOpenBeat} onJump={jump}
           onAdd={(text, mode) => { const id = beatOps.addBeat(text); setOpenBeat({ id, mode }); }} />
-        <SceneChoices scene={scene} />
+        <SceneChoices scene={scene} onJump={reveal} />
         <SceneCodexChips scene={scene} />
         <div className="row wrap">
           <SceneMenu scene={scene} onSummarize={trigger} />
@@ -214,7 +266,8 @@ function SceneEditor({ scene, number, chapterNo }: { scene: Scene; number: numbe
           const sectionStart = !!b.beatId && blocks[i - 1]?.beatId !== b.beatId;
           const beatNo = beats.findIndex((x) => x.id === b.beatId) + 1;
           return (
-            <TextBlockEditor key={b.id} scene={scene} block={b} caret={caret} looks={looks.get(b.id)?.some((l) => l.kind || l.bars.length) ? looks.get(b.id) : undefined}
+            <TextBlockEditor key={b.id} scene={scene} block={b} caret={caret} folded={folded} onEdit={editPiece} goto={goto?.blockId === b.id ? goto : null} onArrived={() => setGoto(null)}
+              onOpen={(r) => setFold(r, false)} onPick={pick} onFold={(key) => { const r = regions.find((x) => x.key === key); if (r) setFold(r, true); }} looks={looks.get(b.id)?.some((l) => l.kind || l.bars.length) ? looks.get(b.id) : undefined}
               color={beatColor(scene, b.beatId)} flashing={!!b.beatId && flash === b.beatId}
               tag={sectionStart && beatNo ? { no: beatNo, text: beats[beatNo - 1].text } : null}
               onTag={() => { if (b.beatId) { setOpenBeat({ id: b.beatId, mode: 'edit' }); jump(b.beatId); } }}
@@ -248,7 +301,9 @@ function guidedInputs(p: Prompt, guide: string): Inputs {
   return inputs;
 }
 
-function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onNewBeat, looks }: {
+function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onNewBeat, looks, folded, onEdit, onOpen, onPick, onFold, goto, onArrived }: {
+  folded: Region[]; onEdit: (b: TextBlock, p: TextPiece, value: string, caretAt: number) => void; onOpen: (r: Region) => void;
+  onPick: (r: Region, option: string) => void; onFold: (key: string) => void; goto: Goto; onArrived: () => void;
   scene: Scene; block: TextBlock; caret: React.MutableRefObject<Caret>; color: string; flashing: boolean; looks?: LineLook[];
   tag: { no: number; text: string } | null; onTag: () => void; onNewBeat: (id: string) => void;
 }) {
@@ -256,7 +311,12 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
   const beatOps = useBeatOps(scene.id);
   const { novel, saveNow } = useWorkspace();
   const { prompts } = useApp();
-  const ta = useRef<HTMLTextAreaElement>(null);
+  // The text around folded parts is several fields; `ta` is the one in use and `base` where its text starts.
+  const ta = useRef<HTMLTextAreaElement | null>(null);
+  const base = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  const pieces = useMemo(() => splitPieces(block, folded), [block, folded.map((r) => `${r.key}:${r.line}:${r.endLine}`).join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [openGap, setOpenGap] = useState('');
   const bar = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState<{ start: number; end: number } | null>(null);
   const [guide, setGuide] = useState('');
@@ -266,13 +326,42 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
   const replacePrompts = prompts.filter((p) => p.kind === 'replace');
   const beats = scene.beats || [];
 
-  const track = () => {
-    const el = ta.current;
+  const track = (el: HTMLTextAreaElement | null, at: number) => {
     // Only the focused textarea changes the selection: typing a guide in the toolbar (or the phone keyboard
     // opening and closing) must not clear it.
     if (!el || document.activeElement !== el) return;
-    caret.current = { blockId: block.id, pos: el.selectionStart };
-    setSel(el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : null);
+    ta.current = el;
+    base.current = at;
+    caret.current = { blockId: block.id, pos: at + el.selectionStart };
+    setSel(el.selectionEnd > el.selectionStart ? { start: at + el.selectionStart, end: at + el.selectionEnd } : null);
+  };
+  useLayoutEffect(() => {
+    if (!goto) return;
+    const p = pieces.find((x): x is TextPiece => x.type === 'text' && goto.start >= x.at && goto.start <= x.at + x.value.length);
+    const el = p && box.current?.querySelector<HTMLTextAreaElement>(`[data-piece="${pieces.indexOf(p)}"] textarea`);
+    if (!p || !el) return; // the fold is still opening
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(goto.start - p.at, Math.min(goto.end - p.at, p.value.length));
+    if (goto.scroll) {
+      const y = el.getBoundingClientRect().top + caretOffset(el, goto.start - p.at).top;
+      document.querySelector('.main-content')?.scrollBy({ top: y - window.innerHeight / 3, behavior: 'smooth' });
+    }
+    onArrived();
+  });
+  /** Arrow keys at the very start or end of a field go on to the next one, past the fold. */
+  const crossFold = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const el = e.currentTarget;
+    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || el.selectionStart !== el.selectionEnd) return;
+    const down = (e.key === 'ArrowDown' || e.key === 'ArrowRight') && el.selectionEnd === el.value.length;
+    const up = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') && el.selectionStart === 0;
+    if (!down && !up) return;
+    const all = [...(box.current?.querySelectorAll<HTMLTextAreaElement>('.script-field > textarea') || [])];
+    const next = all[all.indexOf(el) + (down ? 1 : -1)];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    const pos = down ? 0 : next.value.length;
+    next.setSelectionRange(pos, pos);
   };
   // The toolbar stays until you click somewhere else (outside it and this text) or press Escape.
   useEffect(() => {
@@ -291,12 +380,13 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
   useLayoutEffect(() => {
     const el = ta.current, b = bar.current;
     if (!sel || !el || !b) return;
-    const start = caretOffset(el, sel.start), end = caretOffset(el, sel.end);
+    const start = caretOffset(el, sel.start - base.current), end = caretOffset(el, sel.end - base.current);
+    const fieldTop = el.offsetTop + ((el.offsetParent as HTMLElement | null)?.closest<HTMLElement>('.piece')?.offsetTop || 0);
     const h = b.offsetHeight, w = b.offsetWidth;
-    const above = el.offsetTop + start.top - h - 6;
+    const above = fieldTop + start.top - h - 6;
     const header = document.querySelector('.write-tools')?.getBoundingClientRect().bottom ?? 56;
     const below = el.getBoundingClientRect().top + start.top - h - 6 < header + 4;
-    b.style.top = `${below ? el.offsetTop + end.top + end.height + 6 : above}px`;
+    b.style.top = `${below ? fieldTop + end.top + end.height + 6 : above}px`;
     const pw = (el.offsetParent as HTMLElement | null)?.clientWidth ?? el.clientWidth;
     b.style.left = `${Math.max(0, Math.min(pw - w, el.offsetLeft + start.left - 24))}px`;
   }, [sel?.start, sel?.end, !!job]);
@@ -343,7 +433,7 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
   };
 
   return (
-    <div id={`blk-${block.id}`} className={`text-block ${block.beatId ? 'in-beat' : ''} ${flashing ? 'flash-section' : ''}`}
+    <div id={`blk-${block.id}`} ref={box} className={`text-block ${block.beatId ? 'in-beat' : ''} ${flashing ? 'flash-section' : ''}`}
       style={{ ['--beat' as string]: color }}>
       {tag && <button className="beat-tag" title={`Beat ${tag.no}: ${tag.text}`} onClick={onTag}>{tag.no}</button>}
       {sel && !job && (
@@ -362,19 +452,38 @@ function TextBlockEditor({ scene, block, caret, color, flashing, tag, onTag, onN
           <button className="btn tiny ghost" title="Close (Esc)" onClick={() => setSel(null)}>✕</button>
         </div>
       )}
-      <ScriptField
-        ref={ta}
-        novel={novel}
-        looks={looks}
-        className="prose"
-        placeholder={block.beatId ? 'Write this beat…' : 'Start writing…'}
-        value={block.text}
-        onChange={(v) => { ops.edit(scene.id, (s) => { const b = s.blocks.find((x) => x.id === block.id); if (b) b.text = v; }); track(); }}
-        onSelect={track}
-        onKeyUp={track}
-        onClick={track}
-        onBlur={() => { if (ta.current) caret.current = { blockId: block.id, pos: ta.current.selectionStart }; }}
-      />
+      {pieces.map((p, i) => {
+        if (p.type === 'fold') return <FoldBar key={p.key} region={p.region} first={p.first} onOpen={() => onOpen(p.region)} onPick={(o) => onPick(p.region, o)} />;
+        // Nothing between two folded answers; between other folds, a place to add text.
+        if (p.gap && pieces.length > 1 && openGap !== p.key) {
+          if (p.after?.kind === 'option' && p.before) return null;
+          return <button key={p.key} className="fold-gap" title="Write here" onClick={() => { setOpenGap(p.key); }}>＋ write here</button>;
+        }
+        const line = block.text.slice(0, p.at).split('\n').length - 1;
+        return (
+          <div key={p.key} className="piece" data-piece={i}>
+            <ScriptField
+              novel={novel}
+              looks={looks?.slice(line, line + p.value.split('\n').length)}
+              className="prose"
+              placeholder={block.beatId ? 'Write this beat…' : 'Start writing…'}
+              autoFocus={openGap === p.key}
+              value={p.value}
+              onFold={onFold}
+              onChange={(v) => {
+                const el = document.activeElement instanceof HTMLTextAreaElement ? document.activeElement : null;
+                onEdit(block, p, v, el && el.value === v ? el.selectionStart : v.length);
+                track(el, p.at);
+              }}
+              onKeyDown={crossFold}
+              onSelect={(e) => track(e.currentTarget, p.at)}
+              onKeyUp={(e) => track(e.currentTarget, p.at)}
+              onClick={(e) => track(e.currentTarget, p.at)}
+              onBlur={(e) => { caret.current = { blockId: block.id, pos: p.at + e.currentTarget.selectionStart }; if (openGap === p.key) setOpenGap(''); }}
+            />
+          </div>
+        );
+      })}
       {dialog && sel && (
         <GenerateDialog kind="replace" title="Rewrite selection" initial={{ promptId: dialog.promptId, inputs: guidedInputs(prompts.find((p) => p.id === dialog.promptId)!, guide) }}
           buildRequest={(r) => reqFor(r, sel)} onGenerate={(r) => run(r, sel)} onClose={() => setDialog(null)} />
@@ -559,45 +668,26 @@ function BeatAI({ scene, beat, onDone }: { scene: Scene; beat: Beat; onDone: () 
 
 // ---------- side panel: choices (branching stories) ----------
 
-/** The scene's events and choices as dropdowns, with jumps to the markup and editors to change or add them. */
-function SceneChoices({ scene }: { scene: Scene }) {
+/** The scene's events and choices as a short list: click one to go to it in the text, ▾ for its details and editor. */
+function SceneChoices({ scene, onJump }: { scene: Scene; onJump: (line: number) => void }) {
   const { novel } = useWorkspace();
   const parsed = useMemo(() => parseScene(scene), [scene]);
   const { choices, endings, events } = parsed;
   const graph = useMemo(() => storyGraph(novel), [novel]);
+  const [open, setOpen] = useState<number | null>(null);
   const [editing, setEditing] = useState<{ kind: 'choice'; choice: ChoicePoint | null } | { kind: 'event'; event: StoryEvent | null } | null>(null);
   if (!hasBranching(novel)) return null;
 
-  // Select the markup line in the textarea and scroll to it.
-  const jump = (line: number) => {
-    const loc = lineLocations(scene)[line];
-    const b = loc && textBlocks(scene).find((x) => x.id === loc.blockId);
-    const ta = b && document.querySelector<HTMLTextAreaElement>(`#blk-${b.id} textarea`);
-    if (!b || !ta || !loc) return;
-    ta.focus({ preventScroll: true });
-    ta.setSelectionRange(loc.start, loc.end);
-    const box = ta.getBoundingClientRect();
-    const y = box.top + (loc.start / Math.max(1, b.text.length)) * box.height;
-    document.querySelector('.main-content')?.scrollBy({ top: y - window.innerHeight / 3, behavior: 'smooth' });
-  };
-  const items = [
-    ...events.map((ev) => ({ line: ev.line, el: (
-      <div key={`ev${ev.line}`}>
-        <EventCard ev={ev} graph={graph} compact onEdit={() => setEditing({ kind: 'event', event: ev })} />
-        <button className="link-btn tiny" onClick={() => jump(ev.line)}>Jump to text ↧</button>
-      </div>
-    ) })),
-    ...choices.map((c) => ({ line: c.line, el: (
-      <div key={`c${c.line}`}>
-        <ChoiceCard choice={c} graph={graph} events={events} compact onEdit={() => setEditing({ kind: 'choice', choice: c })} />
-        <button className="link-btn tiny" onClick={() => jump(c.line)}>Jump to text ↧</button>
-      </div>
-    ) })),
-    ...endings.map((e) => ({ line: e.line, el: <EndingCard key={`e${e.line}`} ending={e} /> })),
+  const items: { line: number; label: ReactNode; inside: boolean; card?: ReactNode }[] = [
+    ...events.map((ev) => ({ line: ev.line, inside: ev.parent >= 0, label: <><span className="br-event-icon">⚑</span> if {fmtCond(ev.cond)}</>,
+      card: <EventCard ev={ev} graph={graph} compact onEdit={() => setEditing({ kind: 'event', event: ev })} /> })),
+    ...choices.map((c) => ({ line: c.line, inside: c.event >= 0, label: <><span className="br-fork">⑂</span> {c.no} {c.title}{c.missingContinue ? ' ⚠' : ''}</>,
+      card: <ChoiceCard choice={c} graph={graph} events={events} compact onEdit={() => setEditing({ kind: 'choice', choice: c })} /> })),
+    ...endings.map((e) => ({ line: e.line, inside: false, label: <>★ End · {e.title}</> })),
   ].sort((x, y) => x.line - y.line);
 
   return (
-    <div className="gutter-section">
+    <div className="gutter-section gutter-choices">
       <div className="gutter-head">
         <span>Choices{choices.length ? ` · ${choices.length}` : ''}{events.length ? ` · ${events.length} if` : ''}</span>
         <div className="grow" />
@@ -605,7 +695,15 @@ function SceneChoices({ scene }: { scene: Scene }) {
         <button className="link-btn" onClick={() => setEditing({ kind: 'event', event: null })} title="Add an event: story that only plays when a condition holds">+ Event</button>
       </div>
       {!items.length && <div className="muted tiny">No choices in this scene.</div>}
-      {items.map((x) => x.el)}
+      {items.map((x) => (
+        <div key={x.line} className={x.inside ? 'branch-item inside' : 'branch-item'}>
+          <div className="branch-row">
+            <button className="branch-name" title="Go to it in the text" onClick={() => onJump(x.line)}>{x.label}</button>
+            {x.card && <button className="link-btn" aria-expanded={open === x.line} title="Details and editing" onClick={() => setOpen(open === x.line ? null : x.line)}>{open === x.line ? '▴' : '▾'}</button>}
+          </div>
+          {open === x.line && x.card}
+        </div>
+      ))}
       {editing?.kind === 'choice' && <ChoiceEditor scene={scene} choice={editing.choice} graph={graph} nextNo={graph.choiceCount + 1} onClose={() => setEditing(null)} />}
       {editing?.kind === 'event' && <EventEditor scene={scene} event={editing.event} graph={graph} onClose={() => setEditing(null)} />}
     </div>
