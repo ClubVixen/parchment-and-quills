@@ -8,7 +8,9 @@ import { ScriptField } from '../components/ScriptField';
 import { FoldBar } from '../components/FoldBar';
 import { carryFolds, foldedIn, outerFolds, replacePiece, sceneRegions, splitPieces, useFolds, type FoldMode, type Folds, type Region, type TextPiece } from '../folds';
 import { sceneLooks, type LineLook } from '../script';
-import { SceneCodexChips, SceneMenu, useSceneOps, useSummarizer } from '../components/SceneTools';
+import { ReorderDialog } from '../components/Reorder';
+import { sceneParts } from '../reorder';
+import { SceneCodexChips, SceneMenu, SceneMover, useSceneOps, useSummarizer } from '../components/SceneTools';
 import { BeatsFromTextDialog } from '../components/BeatsFromText';
 import { ChangeButtons, ChangeCard, newChaptersAfter, newScenesAfter, PendingInsert, ProseDiff, sceneChanges } from '../components/Changes';
 import { sceneWithChanges } from '../changes';
@@ -30,6 +32,7 @@ const FOLD_MODES: [FoldMode, string, string][] = [
 export function WriteView() {
   const { novel, focusedSceneId, changes } = useWorkspace();
   const folds = useFolds(novel.id);
+  const [reordering, setReordering] = useState(false);
   const [chapterFilter, setChapterFilter] = useState('');
   const chapterIds = novel.acts.flatMap((a) => a.chapters.map((c) => c.id));
   const [beatsFor, setBeatsFor] = useState<string | null>(null);
@@ -47,6 +50,8 @@ export function WriteView() {
           {chapters.map(({ c }) => <option key={c.id} value={c.id}>Chapter {chapterNumber(novel, c.id)}{c.title ? `: ${c.title}` : ''}</option>)}
         </select>
         <button className="btn small" onClick={() => setBeatsFor(chapterFilter || chapters[0]?.c.id || '')} title="Let the AI read existing chapters and add their beats">∿ Beats from text…</button>
+        <button className="btn small" onClick={() => setReordering(true)} title="Move scenes, and the beats and text inside them">⇅ Reorder…</button>
+        {reordering && <ReorderDialog onClose={() => setReordering(false)} />}
         {hasBranching(novel) && (
           <div className="fold-modes" role="group" aria-label="Branches">
             <span className="muted small">Branches</span>
@@ -140,13 +145,6 @@ function useBeatOps(sceneId: string) {
         for (const b of textBlocks(s)) if (b.beatId === beatId) delete b.beatId;
       });
     },
-    moveBeat(beatId: string, dir: -1 | 1) {
-      ops.edit(sceneId, (s) => {
-        const i = s.beats!.findIndex((b) => b.id === beatId), j = i + dir;
-        if (i < 0 || j < 0 || j >= s.beats!.length) return;
-        [s.beats![i], s.beats![j]] = [s.beats![j], s.beats![i]];
-      });
-    },
     /** Add AI text at the end of a beat's section (or as a new section at the end of the scene). */
     appendToBeat(beatId: string, text: string) {
       editScene((s) => {
@@ -230,7 +228,7 @@ function SceneEditor({ scene, number, chapterNo, folds }: { folds: Folds; scene:
   return (
     <div id={`scene-${scene.id}`} className={`ms-scene ${scene.includeInAI === false ? 'excluded' : ''}`}>
       <div className="ms-scene-gutter">
-        <div className="muted tiny">CHAPTER {chapterNo} · SCENE {number} – {sceneWords(scene).toLocaleString()} words</div>
+        <div className="scene-place"><span className="muted tiny">CHAPTER {chapterNo} · SCENE {number} – {sceneWords(scene).toLocaleString()} words</span><SceneMover scene={scene} /></div>
         <input className="input bare small" placeholder="Scene title" value={scene.title} onChange={(e) => ops.edit(scene.id, (s) => { s.title = e.target.value; })} />
         <ClampedSummary scene={scene} />
         {ui}
@@ -535,6 +533,8 @@ function BeatPanel({ scene, open, setOpen, onJump, onAdd }: {
   const [all, setAll] = useState(false);
   const beats = scene.beats || [];
   const blocks = textBlocks(scene);
+  const ops = useSceneOps();
+  const parts = useMemo(() => sceneParts(scene), [scene]);
   return (
     <div className="gutter-section beat-shortcuts">
       <div className="gutter-head">
@@ -548,6 +548,7 @@ function BeatPanel({ scene, open, setOpen, onJump, onAdd }: {
         {beats.map((b, i) => {
           const isOpen = open?.id === b.id;
           const hasText = blocks.some((x) => x.beatId === b.id);
+          const at = parts.findIndex((p) => p.beatIds.includes(b.id));
           return (
             <li key={b.id} className={`beat-item ${isOpen ? 'open' : ''}`}>
               <div className="beat-row" onClick={() => { if (!onJump(b.id)) setOpen({ id: b.id, mode: 'edit' }); }} title={hasText ? 'Jump to this beat in the text' : 'No text assigned yet'}>
@@ -558,8 +559,12 @@ function BeatPanel({ scene, open, setOpen, onJump, onAdd }: {
                 {!hasText && <span className="muted tiny">no text yet</span>}
                 <button className="link-btn" onClick={() => setOpen(isOpen && open?.mode === 'edit' ? null : { id: b.id, mode: 'edit' })}>Edit</button>
                 <button className="link-btn" onClick={() => setOpen(isOpen && open?.mode === 'ai' ? null : { id: b.id, mode: 'ai' })}>✦ Write with AI</button>
+                <span className="beat-move">
+                  <button className="link-btn" title="Move this beat and its text up" aria-label="Move beat up" disabled={at <= 0} onClick={() => ops.movePart(scene.id, parts[at].id, -1)}>↑</button>
+                  <button className="link-btn" title="Move this beat and its text down" aria-label="Move beat down" disabled={at < 0 || at === parts.length - 1} onClick={() => ops.movePart(scene.id, parts[at].id, 1)}>↓</button>
+                </span>
               </div>
-              {isOpen && open!.mode === 'edit' && <BeatEdit scene={scene} beat={b} index={i} onClose={() => setOpen(null)} />}
+              {isOpen && open!.mode === 'edit' && <BeatEdit scene={scene} beat={b} onClose={() => setOpen(null)} />}
               {isOpen && open!.mode === 'ai' && <BeatAI scene={scene} beat={b} onDone={() => { setOpen(null); onJump(b.id); }} />}
             </li>
           );
@@ -570,14 +575,12 @@ function BeatPanel({ scene, open, setOpen, onJump, onAdd }: {
   );
 }
 
-function BeatEdit({ scene, beat, index, onClose }: { scene: Scene; beat: Beat; index: number; onClose: () => void }) {
+function BeatEdit({ scene, beat, onClose }: { scene: Scene; beat: Beat; onClose: () => void }) {
   const beatOps = useBeatOps(scene.id);
   return (
     <div className="beat-edit">
       <AutoTextarea className="input small" autoFocus placeholder="What happens in this beat (its summary)…" value={beat.text} onChange={(v) => beatOps.setBeat(beat.id, (b) => { b.text = v; })} />
       <div className="row wrap">
-        <button className="btn tiny" disabled={index === 0} onClick={() => beatOps.moveBeat(beat.id, -1)}>↑</button>
-        <button className="btn tiny" disabled={index === (scene.beats?.length || 0) - 1} onClick={() => beatOps.moveBeat(beat.id, 1)}>↓</button>
         <button className="btn tiny ghost danger" onClick={() => { if (confirm('Delete this beat? Its text stays in the scene, just no longer assigned.')) { beatOps.removeBeat(beat.id); onClose(); } }}>Delete beat</button>
         <div className="grow" />
         <button className="btn tiny" onClick={onClose}>Done</button>

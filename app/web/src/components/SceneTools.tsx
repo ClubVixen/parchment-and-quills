@@ -3,6 +3,9 @@ import { useApp } from '../App';
 import { useWorkspace } from '../views/Workspace';
 import type { Novel, Scene } from '../types';
 import { blankScene, mentions, sceneText } from '../util';
+import { hasBranching } from '../branching';
+import { orderReport, stepPart, stepScene } from '../reorder';
+import { ReorderDialog } from './Reorder';
 import { POV_STYLES, povStyle } from '../pov';
 import { defaultInputs, GenerateDialog, Reasoning, useGeneration, type DialogResult } from './Generate';
 
@@ -15,22 +18,23 @@ function locate(n: Novel, sceneId: string) {
 }
 
 export function useSceneOps() {
-  const { update } = useWorkspace();
+  const { update, novel } = useWorkspace();
+  const reorder = (fn: (n: Novel) => boolean) => {
+    const next = structuredClone(novel);
+    if (!fn(next)) return false;
+    const { problems } = hasBranching(novel) ? orderReport(novel, next) : { problems: [] };
+    if (problems.length && !confirm(`${problems.join('\n\n')}\n\nMove it anyway?`)) return false;
+    update((n) => { fn(n); });
+    return true;
+  };
   const edit = (sceneId: string, fn: (s: Scene) => void) => update((n) => { const l = locate(n, sceneId); if (l) fn(l.ch.scenes[l.i]); });
   return {
     edit,
-    move: (sceneId: string, dir: -1 | 1) => update((n) => {
-      const l = locate(n, sceneId);
-      if (!l) return;
-      const j = l.i + dir;
-      if (j >= 0 && j < l.ch.scenes.length) { const [s] = l.ch.scenes.splice(l.i, 1); l.ch.scenes.splice(j, 0, s); return; }
-      // Move across chapter boundaries.
-      const chapters = n.acts.flatMap((a) => a.chapters);
-      const ci = chapters.indexOf(l.ch) + dir;
-      if (ci < 0 || ci >= chapters.length) return;
-      const [s] = l.ch.scenes.splice(l.i, 1);
-      if (dir < 0) chapters[ci].scenes.push(s); else chapters[ci].scenes.unshift(s);
-    }),
+    /** One place up or down (on into the next chapter at the edge). Asks first when that breaks a choice's logic. */
+    move: (sceneId: string, dir: -1 | 1) => {
+      if (reorder((n) => stepScene(n, sceneId, dir))) window.setTimeout(() => document.getElementById(`scene-${sceneId}`)?.scrollIntoView({ block: 'start' }), 50);
+    },
+    movePart: (sceneId: string, partId: string, dir: -1 | 1) => { reorder((n) => stepPart(n, sceneId, partId, dir)); },
     remove: (sceneId: string) => update((n) => { const l = locate(n, sceneId); if (l) l.ch.scenes.splice(l.i, 1); }),
     insertAfter: (sceneId: string) => update((n) => { const l = locate(n, sceneId); if (l) l.ch.scenes.splice(l.i + 1, 0, blankScene()); }),
   };
@@ -59,6 +63,23 @@ export function SceneCodexChips({ scene }: { scene: Scene }) {
         </select>
       ) : <button className="chip toggle" onClick={() => setAdding(true)}>+ Codex</button>}
     </div>
+  );
+}
+
+/** ↑ ↓ for a scene, and ⇅ for the window that reorders everything. */
+export function SceneMover({ scene }: { scene: Scene }) {
+  const { novel } = useWorkspace();
+  const ops = useSceneOps();
+  const [open, setOpen] = useState(false);
+  const all = novel.acts.flatMap((a) => a.chapters);
+  const first = all[0]?.scenes[0]?.id === scene.id, last = all.at(-1)?.scenes.at(-1)?.id === scene.id;
+  return (
+    <span className="scene-mover">
+      <button className="icon-btn" title="Move scene up" aria-label="Move scene up" disabled={first} onClick={() => ops.move(scene.id, -1)}>↑</button>
+      <button className="icon-btn" title="Move scene down" aria-label="Move scene down" disabled={last} onClick={() => ops.move(scene.id, 1)}>↓</button>
+      <button className="icon-btn" title="Reorder scenes, and the beats and text inside them" aria-label="Reorder" onClick={() => setOpen(true)}>⇅</button>
+      {open && <ReorderDialog sceneId={scene.id} onClose={() => setOpen(false)} />}
+    </span>
   );
 }
 

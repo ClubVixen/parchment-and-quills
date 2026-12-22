@@ -114,6 +114,9 @@ Branches fold while you write. **Branches** at the top sets it: *Open*, *Answers
 the main story reads in one go) or *All folded*. Click a folded line to open it, its badge in the margin to fold it
 again, or a letter on a folded choice to write along that one answer.
 
+**⇅ Reorder…** moves scenes, and the beats inside them, to another place. The map follows, choices stay whole, and you
+get a warning if an `[IF]` would come before the choice that decides it.
+
 ![Write mode with one answer open and the others folded](docs/screenshots/write-colours.jpg)
 
 **Autocomplete** keeps names and tags consistent. The suggestion appears faded; **Tab** cycles to the next one,

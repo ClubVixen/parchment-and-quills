@@ -823,3 +823,31 @@ button.fold-letter:hover { filter: brightness(.85); }
 .jf-scroll { overflow: auto; max-height: calc(100vh - 210px); min-height: 320px; cursor: grab; }
 .jf-scroll.panning { cursor: grabbing; user-select: none; }
 .jf-zoomed { margin: 0 auto; min-width: 0; }
+/* reordering scenes and their parts */
+.scene-place { display: flex; align-items: center; gap: 6px; }
+.scene-place > .muted { flex: 1; min-width: 0; }
+.scene-mover { display: inline-flex; flex: none; }
+.scene-mover > .icon-btn:disabled, .reorder .icon-btn:disabled, .beat-move .link-btn:disabled { opacity: .3; cursor: default; }
+.beat-actions { opacity: .75; }
+.beat-move { display: inline-flex; gap: 8px; margin-left: auto; }
+.reorder .modal-body > p { margin: 0 0 10px; }
+.ro-act { margin: 14px 0 6px; font-weight: 600; color: var(--muted); }
+.ro-chapter { margin-bottom: 10px; }
+.ro-chapter-title { font-weight: 700; margin: 8px 0 4px; }
+.ro-scene { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 5px; background: var(--panel); }
+.ro-row, .ro-part { display: flex; align-items: center; gap: 6px; padding: 5px 8px; cursor: grab; }
+.ro-grip { color: var(--muted); flex: none; }
+.ro-title { min-width: 0; overflow-wrap: anywhere; }
+.ro-choice { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--soft); font-size: 11.5px; }
+.ro-parts { padding: 0 8px 2px 34px; }
+.ro-part { border-top: 1px solid var(--line); align-items: flex-start; }
+.ro-part > .grow { min-width: 0; }
+.ro-beat { display: flex; gap: 6px; font-size: 13px; }
+.ro-snippet { overflow-wrap: anywhere; }
+.ro-tied { color: #9a6a16; }
+.ro-end { min-height: 8px; color: var(--muted); font-size: 12px; }
+.ro-scene.over, .ro-part.over, .ro-end.over { box-shadow: 0 -3px 0 #7c6fd6; }
+.ro-scene.moved, .ro-part.moved { background: color-mix(in srgb, #7c6fd6 10%, var(--panel)); }
+.ro-report { flex: none; padding: 8px 20px; border-top: 1px solid var(--line); font-size: 13px; max-height: 26vh; overflow: auto; }
+.ro-report > div { margin: 3px 0; }
+.ms-scene { scroll-margin-top: 90px; }

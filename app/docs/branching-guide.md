@@ -172,6 +172,17 @@ choice, click a letter to write along that answer with the others folded. **＋ 
 folded parts. The **Choices** list next to the scene (under it in a narrow window) goes to a choice or event and opens
 it; ▾ shows its details and editor. The app remembers what you folded in each book, in this browser.
 
+### Changing the order
+
+**⇅ Reorder…** (Plan and Write) moves scenes, and the beats and text inside them, by dragging or with ↑ ↓. The map
+follows the new order by itself. A choice or `[IF]` that runs across several beats moves in one piece. You get a warning
+before saving when:
+
+- an `[IF]` (or an answer with a condition) would come before the choice that sets its flag
+- a choice or `[IF]` that is never closed would swallow other text: add `[CONTINUE]` or `[END IF]` first
+
+Choice numbers are only names. They stay as they are when a scene moves, so `CHOSE 3A` keeps working.
+
 ## 6. Seeing and connecting it all
 
 * **⑂ Map → 🪼 Jellyfish**: zoom with − / + / **Fit** (whole map) / 100% or Ctrl + mouse wheel, drag the background to

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useWorkspace } from './Workspace';
 import type { Act, Chapter, Scene } from '../types';
 import { blankChapter, blankScene, chapterNumber, chapterWords, moveItem, newId, sceneWords } from '../util';
-import { SceneCodexChips, SceneMenu, useSummarizer } from '../components/SceneTools';
+import { SceneCodexChips, SceneMenu, SceneMover, useSummarizer } from '../components/SceneTools';
+import { ReorderDialog } from '../components/Reorder';
 import { AutoTextarea } from '../components/AutoTextarea';
 import { hasBranching, parseScene } from '../branching';
 import { ChoiceChips } from '../components/Choices';
@@ -10,12 +11,15 @@ import { ChoiceChips } from '../components/Choices';
 export function PlanView() {
   const { novel, update } = useWorkspace();
   const [filter, setFilter] = useState('');
+  const [reordering, setReordering] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   return (
     <div className="plan">
       <div className="plan-tools">
         <input className="input search" placeholder="Filter scenes…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <button className="btn small" onClick={() => setReordering(true)}>⇅ Reorder…</button>
+        {reordering && <ReorderDialog onClose={() => setReordering(false)} />}
       </div>
       {novel.acts.map((act, ai) => (
         <section key={act.id} className="act">
@@ -87,6 +91,7 @@ function SceneCard({ scene, number }: { scene: Scene; number: number }) {
         <span className="muted small">Scene {number} – {sceneWords(scene).toLocaleString()} words</span>
         <input className="input bare scene-title" placeholder="" value={scene.title} onChange={(e) => set((s) => { s.title = e.target.value; })} />
         <button className="icon-btn" title="Open in Write mode" onClick={() => focusScene(scene.id)}>✎</button>
+        <SceneMover scene={scene} />
         <SceneMenu scene={scene} onSummarize={trigger} />
       </div>
       <AutoTextarea className="input bare summary" placeholder="Add summary…" value={scene.summary} onChange={(v) => set((s) => { s.summary = v; })} />
