@@ -9,6 +9,7 @@ import { POV_STYLES, povStyle } from '../pov';
 import { CoverButtons, CoverImage } from '../components/Cover';
 import { CodexPanel, CodexEditor } from '../components/Codex';
 import { HistoryPanel } from '../components/History';
+import { ExportDialog } from '../components/Export';
 import { PlanView } from './PlanView';
 import { WriteView } from './WriteView';
 import { ChatView } from './ChatView';
@@ -49,6 +50,7 @@ export function Workspace({ novelId, mode }: { novelId: string; mode: Mode }) {
   const [sidebarTab, setSidebarTab] = useState<'codex' | 'chats'>('codex');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [codexId, setCodexId] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -214,6 +216,7 @@ export function Workspace({ novelId, mode }: { novelId: string; mode: Mode }) {
             <div className="main-bar-info muted small">{novelWords(novel).toLocaleString()} words</div>
             <div className={`save-state ${save}`}>{save === 'saved' ? 'Saved' : save === 'saving' ? 'Saving…' : save === 'unsaved' ? 'Unsaved' : 'Save failed'}</div>
             {pendingCount > 0 && <button className="btn small ai-changes" onClick={() => setChangesOpen(true)} title="Changes the AI proposed in chats, waiting for you">✦ {pendingCount} AI change{pendingCount === 1 ? '' : 's'}</button>}
+            <button className="btn small" onClick={() => setExportOpen(true)} title="Save the story or codex as Word (.docx) files">⤓ Export</button>
             <button className="btn small" onClick={() => setHistoryOpen(true)}>⟲ History</button>
           </div>
           {error && <div className="alert" onClick={() => setError('')}>{error}</div>}
@@ -226,6 +229,7 @@ export function Workspace({ novelId, mode }: { novelId: string; mode: Mode }) {
           </div>
         </section>
         {codexId && <CodexEditor key={`${codexId}:${changes.filter((c) => c.status === 'accepted').length}`} id={codexId} onClose={() => setCodexId(null)} />}
+        {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
         {historyOpen && <HistoryPanel onClose={() => setHistoryOpen(false)} />}
         {changesOpen && <ChangesDrawer onClose={() => setChangesOpen(false)} />}
         {settingsOpen && <NovelSettings onClose={() => setSettingsOpen(false)} />}

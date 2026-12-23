@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useWorkspace } from '../views/Workspace';
 import { CODEX_TYPES, type CodexEntry, type CodexType } from '../types';
 import { entryRegex, flatScenes, mentionCount, newId, sceneLabel, sceneText } from '../util';
+import { ExportDialog } from './Export';
 import { TagInput } from './TagInput';
 import { ChangeCard } from './Changes';
 import { defaultScriptName } from '../script';
@@ -75,6 +76,7 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
   const { novel, update, focusScene, changes } = useWorkspace();
   const entry = novel.codex.find((e) => e.id === id);
   const proposals = changes.filter((c) => c.status === 'pending' && c.kind === 'codexEntry' && c.entryId === id);
+  const [exporting, setExporting] = useState(false);
   const [tab, setTab] = useState<'details' | 'research' | 'mentions'>('details');
   const [aliasText, setAliasText] = useState(entry?.aliases.join(', ') || '');
   const [scriptText, setScriptText] = useState(entry?.scriptNames?.join(', ') || '');
@@ -140,6 +142,8 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
             update((n) => { n.codex = n.codex.filter((x) => x.id !== id); n.acts.forEach((a) => a.chapters.forEach((c) => c.scenes.forEach((s) => { s.codexIds = s.codexIds.filter((cid) => cid !== id); }))); });
             onClose();
           }}>Delete entry</button>
+          <button className="btn" onClick={() => setExporting(true)}>⤓ Export to Word…</button>
+          {exporting && <ExportDialog entryId={id} onClose={() => setExporting(false)} />}
         </div>
       </div>
     </div>

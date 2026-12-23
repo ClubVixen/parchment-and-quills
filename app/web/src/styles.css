@@ -851,3 +851,11 @@ button.fold-letter:hover { filter: brightness(.85); }
 .ro-report { flex: none; padding: 8px 20px; border-top: 1px solid var(--line); font-size: 13px; max-height: 26vh; overflow: auto; }
 .ro-report > div { margin: 3px 0; }
 .ms-scene { scroll-margin-top: 90px; }
+
+/* export to Word */
+.export .field { display: flex; flex-direction: column; gap: 4px; }
+.export-option { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.export-option.on { background: var(--soft); }
+.export-option input { flex: none; margin: 0; width: auto; }
+.export-file { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1200px) { .main-bar .main-bar-info { display: none; } }
