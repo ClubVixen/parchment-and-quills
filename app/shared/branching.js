@@ -206,7 +206,9 @@ export function parseLines(lines) {
       const o = { key: m[1], tone, text: rest.trim(), result: '', effects: [], sets: [], unsets: [], seeBelow: false, response: [], gate };
       choice.options.push(o);
       responding = choice.continues ? o : null;
-    } else if (opt && !opt.result && !opt.response.length && (m = line.match(RE.result))) {
+    } else if (opt && !opt.result && (m = line.match(RE.result))) {
+      // Usually right under the option, but it may also close the response.
+      if (opt.response.length) opt.resultAt = opt.response.length;
       opt.result = m[1].trim();
       opt.effects = parseEffects(opt.result);
       for (const f of opt.result.matchAll(FLAG_IN_RESULT)) (/^(UNSET|CLEAR)$/i.test(f[1]) ? opt.unsets : opt.sets).push(flagName(f[2]));
@@ -332,8 +334,9 @@ export function choiceMarkup(c) {
     out.push(`${o.key}) ${o.tone ? `(${o.tone.trim().toUpperCase()}) ` : ''}${o.gate?.trim() ? `[IF ${o.gate.trim()}] ` : ''}${o.text.trim()}`.trim());
     let result = (o.result || '').trim();
     if (o.gameOver && !/see below/i.test(result)) result = `${result ? `${result.replace(/[.\s]+$/, '')} ` : ''}— see below`;
-    if (result) out.push(`[RESULT: ${result}]`);
-    if (c.continues) for (const r of o.response || []) if (r.trim()) out.push(r.trim());
+    const response = c.continues ? (o.response || []).map((r) => r.trim()) : [];
+    if (result) response.splice(o.resultAt || 0, 0, `[RESULT: ${result}]`);
+    out.push(...response.filter(Boolean));
     const later = c.options.slice(i + 1).some((x) => overKey(x.gameOver) === overKey(o.gameOver));
     if (o.gameOver && !later) {
       if (o.gameOver.branch) out.push(`[BRANCH: ${o.gameOver.branch}]`);

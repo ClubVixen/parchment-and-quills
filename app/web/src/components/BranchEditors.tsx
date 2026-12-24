@@ -42,6 +42,7 @@ function draftOf(c: ChoicePoint): ChoiceDraft {
     no: c.no, title: c.title, prompt: c.prompt, continues: c.continues || c.missingContinue,
     options: c.options.map((o) => ({
       key: o.key, tone: o.tone, gate: o.gate ? [o.gate.raw, o.gate.note].filter(Boolean).join(' — ') : '', text: o.text, result: o.result, response: o.response,
+      resultAt: o.resultAt && o.resultAt >= o.response.length ? Infinity : o.resultAt, // written after the response: stays there
       gameOver: o.gameOver ? { title: o.gameOver.title, branch: o.gameOver.branch, lines: o.gameOver.lines.filter((l) => !/^\[GAME OVER\b/i.test(l)) } : null,
     })),
   };

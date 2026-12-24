@@ -13,6 +13,8 @@ export type CondPart =
 export type Cond = { raw: string; note: string; join: 'and' | 'or'; parts: CondPart[] };
 export type GameOver = { title: string; branch?: string; lines: string[] };
 export type ChoiceOption = {
+  /** Lines of the response before the [RESULT] line, when it isn't right under the option. */
+  resultAt?: number;
   key: string; tone: string; text: string; result: string; effects: Effect[]; sets: string[]; unsets: string[];
   route?: string; routeActId?: string; seeBelow: boolean; gameOver?: GameOver; response: string[]; gate?: Cond; responseUnclear?: boolean;
 };
@@ -73,7 +75,7 @@ export const ROUTE_COLORS = B.ROUTE_COLORS as string[];
 // ---------- writing markup ----------
 
 export type OptionDraft = {
-  key: string; tone: string; gate: string; text: string; result: string; response: string[];
+  key: string; tone: string; gate: string; text: string; result: string; resultAt?: number; response: string[];
   gameOver: { title: string; branch?: string; lines: string[] } | null;
 };
 export type ChoiceDraft = { no: string; title: string; prompt: string[]; continues: boolean; options: OptionDraft[] };

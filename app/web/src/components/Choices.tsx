@@ -99,8 +99,9 @@ export function ChoiceCard({ choice, graph, compact, onRoute, onFlag, defaultOpe
               </button>
               {isOpen && (
                 <div className="br-option-body">
+                  {o.resultAt ? <ScriptLines lines={o.response.slice(0, o.resultAt)} /> : null}
                   {o.result && <p className="br-result">{o.result}</p>}
-                  {o.response.length > 0 && <ScriptLines lines={o.response} />}
+                  {o.response.length > (o.resultAt || 0) && <ScriptLines lines={o.response.slice(o.resultAt || 0)} />}
                   {o.gameOver && (
                     <div className="br-gameover">
                       <div className="br-gameover-title">☠ Game over · {o.gameOver.title}{o.gameOver.branch && o.gameOver.branch !== o.gameOver.title ? ` (${o.gameOver.branch})` : ''}</div>

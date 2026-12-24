@@ -49,7 +49,7 @@ NASER comes back from the bathroom. Everyone pretends nothing happened.
 ```
 
 * `A)` … `Z)` start an option. `(CUTE)` is its **tone** (optional; every tone gets a colour on the map).
-* `[RESULT: …]` comes right after the option line. It holds what the option changes (see below) and any short note.
+* `[RESULT: …]` comes right after the option line, or after the option's response. It holds what the option changes (see below) and any short note.
 * Every line after the result, up to the next option, is that option's **response**. Dialogue, narration,
   `[CG: …]`, `[SFX: …]` all work.
 * `[CONTINUE]` (or `[END CHOICE]`) ends the choice: whichever option the player picked, the story goes on from

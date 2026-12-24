@@ -137,7 +137,7 @@ export function stepPart(novel, sceneId, partId, dir, newId) {
 const nameChoice = (c) => `choice ${c.no || c.title || '(unnamed)'}`;
 
 /** Conditions that look back at something that only happens later: [key, message]. */
-function tooEarly(graph) {
+export function tooEarly(graph) {
   const lanes = [graph.trunk, ...graph.routes.map((r) => r.nodes)];
   const place = new Map();
   lanes.forEach((nodes, lane) => nodes.forEach((n, i) => place.set(n, { lane, i })));
