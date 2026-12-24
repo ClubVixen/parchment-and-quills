@@ -3,7 +3,7 @@
 A local, self-hosted novel-writing app in the style of NovelCrafter. It works with your own
 OpenAI-compatible AI server (vLLM, LM Studio, Ollama, …) or a cloud AI with an API key (ChatGPT, Claude, Gemini,
 OpenRouter), and keeps every book on your own computer.
-It includes a codex, story beats, version history, an AI workshop chat that can revise scenes,
+It includes a codex, story beats, version history, Word export and import, an AI workshop chat that can revise scenes,
 a reader mode inspired by the one found on FimFiction, and a read-aloud with a voice per character (local or ElevenLabs).
 It also writes **branching stories** (games, visual novels, choose-your-path): choices, responses, flags, events,
 routes and endings, shown as a map.
@@ -26,7 +26,7 @@ npm start
 
 ## Screenshots
 
-*The screenshots use a short demo story, "The Lighthouse Letter".*
+*Most screenshots use short demo stories.*
 
 ### Library
 Your novels, each with its own cover.
@@ -46,7 +46,7 @@ The manuscript editor. Each beat's section has a coloured edge. The side panel l
 ### Rewrite a passage or assign it to a beat
 Highlight text to **Expand**, **Rephrase**, **Rewrite**, or **Shorten** it, with an optional guide for the AI. Rephrase keeps your wording and sentence shapes; Rewrite is free to fix bad grammar and clumsy sentences. You can also attach the highlighted text to a beat.
 
-![Selection toolbar](docs/screenshots/rewrite.png)
+![The toolbar that opens over highlighted text](docs/screenshots/rewrite-toolbar.jpg)
 
 ### Chat that edits your story
 Choose a chapter or scene under **Working on** and ask for changes. The AI replies with a revision card that shows a word-level diff. **Commit to scene** saves a history version first, then applies the change.
@@ -62,6 +62,41 @@ A FimFiction-style reader (Open Sans, double-spaced). **🔊 Listen** reads the 
 Font, size, line spacing, paragraph style, alignment, page width and theme.
 
 ![Format menu](docs/screenshots/format.png)
+
+### Reorder scenes and beats
+**⇅ Reorder…** in Plan and Write moves scenes by dragging or with ↑ ↓, also into another chapter. Open a scene with ▸ to move the beats and text inside it. Nothing changes until you save, and a history version is kept first. In a branching story, choices stay whole and you get a warning if an `[IF]` would come before the choice that decides it.
+
+![Reordering scenes, with a warning about a choice](docs/screenshots/reorder.jpg)
+
+### Export to Word
+**⤓ Export** in the top bar saves `.docx` files, which open in Word, Google Docs and the free LibreOffice Writer:
+
+- **Story:** the whole book, one chapter, or every chapter as its own file in a `.zip`. Files are named after the book and chapter.
+- **Codex:** one entry, the whole codex, or every entry in a `.zip`. A codex entry also has its own **Export to Word…** button.
+
+Chapters are real headings, pages are numbered, speaker names are bold and stage directions are in italics. Private codex notes are left out unless you tick them.
+
+![The export window](docs/screenshots/export.png)
+
+### Import from Word
+Edit an exported chapter in Word, LibreOffice or Google Docs, then bring it back with **⤒ Import**.
+
+![Choosing a file to import](docs/screenshots/import-start.png)
+
+It finds the chapter and matches the scenes by the `* * *` lines between them, so keep those. You can send a scene of the file to a different scene, add it as a new one, or leave it out. **Show changes** lists every edit before anything is replaced: green is new, red is removed.
+
+![Every change in a rewritten chapter, scene by scene](docs/screenshots/import-rewritten.png)
+
+Text stays with its beat, and curly quotes that Word added by itself don't count as changes. If the file would break a choice, you are told first:
+
+![A preview with a warning about a missing CONTINUE line](docs/screenshots/import-preview.jpg)
+
+A history version is saved before the chapter is updated. Tracked changes count as accepted, and comments are ignored.
+
+### AI connection
+Use your own server or a cloud AI with an API key: ChatGPT (OpenAI), Claude, Gemini, OpenRouter or another OpenAI-compatible service. **Test & load models** fetches the models your key can use, and you can pick a different one for each chat or request. **Saved connections** keeps named setups, so you can switch in one click.
+
+![AI Connection with saved connections](docs/screenshots/ai-connection.jpg)
 
 ## Branching stories
 
@@ -94,8 +129,8 @@ FANG (V.O.): Nine names, and one of them is Vera Lantz.
 |---|---|
 | `[CHOICE n — TITLE]` | Starts a choice. Lines before option `A)` are its set-up |
 | `A) (TONE) text` | An option. The tone (CUTE, CRUEL, HONEST…) is optional and gives the option its colour |
-| `[RESULT: …]` | Right under its option: meters (`TRUST +1`), flags (`SET: KNOWS THE NAME`), a route jump (`→ ROUTE WORSE`), `see below` for a game over |
-| response lines | Everything under the result, up to the next option, plays right after the player picks it |
+| `[RESULT: …]` | Right under its option, or after its response: meters (`TRUST +1`), flags (`SET: KNOWS THE NAME`), a route jump (`→ ROUTE WORSE`), `see below` for a game over |
+| response lines | Everything under the option, up to the next one, plays right after the player picks it |
 | `[CONTINUE]` | After the last option's response: every option rejoins the story here |
 | `[IF KNOWS THE NAME] … [ELSE] … [END IF]` | An **event**: only plays when the condition holds (a flag, `NOT` a flag, `TRUST >= 3`, `CHOSE 1D`, joined with AND / OR). Events can hold their own choices |
 | `[GAME OVER - TITLE] … [RETURN TO TITLE]` | A game over, after an option whose result says `see below` |
@@ -114,8 +149,7 @@ Branches fold while you write. **Branches** at the top sets it: *Open*, *Answers
 the main story reads in one go) or *All folded*. Click a folded line to open it, its badge in the margin to fold it
 again, or a letter on a folded choice to write along that one answer.
 
-**⇅ Reorder…** moves scenes, and the beats inside them, to another place. The map follows, choices stay whole, and you
-get a warning if an `[IF]` would come before the choice that decides it.
+![Write mode with the whole choice folded to one line](docs/screenshots/write-folded.jpg)
 
 ![Write mode with one answer open and the others folded](docs/screenshots/write-colours.jpg)
 
