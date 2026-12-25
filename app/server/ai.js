@@ -50,12 +50,17 @@ async function streamOpenAI(settings, model, messages, onDelta, signal) {
   if (settings.temperature != null && settings.temperature !== '') body.temperature = Number(settings.temperature);
   // OpenAI's current models take max_completion_tokens; most other servers still use max_tokens.
   if (settings.maxTokens) body[provider === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = Number(settings.maxTokens);
+  if (settings.effort && provider === 'openai') body.reasoning_effort = settings.effort;
   if (settings.disableThinking && provider === 'local') body.chat_template_kwargs = { enable_thinking: false };
   if (provider !== 'local') body.stream_options = { include_usage: true };
 
   const res = await call(baseUrlOf(settings) + '/chat/completions', { method: 'POST', headers: headers(settings), body: JSON.stringify(body), signal });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
+    if (body.reasoning_effort && res.status === 400) {
+      if (/reasoning.?effort/i.test(text)) throw new Error(`${model} doesn't accept the thinking level "${body.reasoning_effort}". Pick another one under AI Connection → Thinking level, or "Model default". OpenAI said: ${text.slice(0, 400)}`);
+      if (body.temperature != null && /temperature/i.test(text)) throw new Error(`${model} doesn't accept a temperature with this thinking level. Empty Temperature under AI Connection. OpenAI said: ${text.slice(0, 400)}`);
+    }
     throw new Error(`AI server returned HTTP ${res.status}: ${text.slice(0, 500)}`);
   }
   const decoder = new TextDecoder();

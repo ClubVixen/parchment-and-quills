@@ -94,7 +94,7 @@ Text stays with its beat, and curly quotes that Word added by itself don't count
 A history version is saved before the chapter is updated. Tracked changes count as accepted, and comments are ignored.
 
 ### AI connection
-Use your own server or a cloud AI with an API key: ChatGPT (OpenAI), Claude, Gemini, OpenRouter or another OpenAI-compatible service. **Test & load models** fetches the models your key can use, and you can pick a different one for each chat or request. **Saved connections** keeps named setups, so you can switch in one click.
+Use your own server or a cloud AI with an API key: ChatGPT (OpenAI), Claude, Gemini, OpenRouter or another OpenAI-compatible service. **Test & load models** fetches the models your key can use, and you can pick a different one for each chat or request. ChatGPT and Claude also have a setting for how hard the model thinks. **Saved connections** keeps named setups, so you can switch in one click.
 
 ![AI Connection with saved connections](docs/screenshots/ai-connection.jpg)
 

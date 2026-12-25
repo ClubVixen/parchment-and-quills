@@ -27,13 +27,13 @@ export function SettingsPage() {
 
   const provider: Provider = s.provider || 'local';
   const set = (patch: Partial<Settings>) => { setS({ ...s, ...patch }); setSaved(false); };
-  // Each provider keeps its own URL, key and model; the top-level fields are the active connection.
-  const withConn = (x: Settings): Settings => ({ ...x, connections: { ...x.connections, [x.provider || 'local']: { baseUrl: x.baseUrl, apiKey: x.apiKey, model: x.model } } });
+  // Each provider keeps its own URL, key, model and thinking level; the top-level fields are the active connection.
+  const withConn = (x: Settings): Settings => ({ ...x, connections: { ...x.connections, [x.provider || 'local']: { baseUrl: x.baseUrl, apiKey: x.apiKey, model: x.model, effort: x.effort || '' } } });
   const save = async () => { const next = await api.saveSettings(withConn(s)); setSettings(next); setS(next); setSaved(true); return next; };
   const switchProvider = (p: Provider) => {
     const cur = withConn(s);
     const conn = cur.connections[p] || { baseUrl: p === 'local' ? 'http://192.168.0.48:8000/v1' : presets?.[p]?.baseUrl || '', apiKey: '', model: presets?.[p]?.model || '' };
-    setS({ ...cur, provider: p, ...conn }); setModels([]); setStatus(null); setSaved(false);
+    setS({ ...cur, provider: p, ...conn, effort: conn.effort || '' }); setModels([]); setStatus(null); setSaved(false);
   };
   const test = async () => {
     setStatus({ ok: true, text: 'Connecting…' });
@@ -128,6 +128,17 @@ export function SettingsPage() {
             </>
           ) : (
             <>
+              {provider === 'openai' && (
+                <>
+                  <label>Thinking level (how hard the model thinks before answering)
+                    <select className="input" value={s.effort || ''} onChange={(e) => set({ effort: e.target.value })}>
+                      <option value="">Model default</option>
+                      {['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((x) => <option key={x} value={x}>{x}</option>)}
+                    </select>
+                  </label>
+                  <p className="muted small">Higher levels are slower and cost more. Each model takes only some of them (low, medium and high are the safest); you get a message if yours doesn't. For models that don't think, keep “Model default”. Thinking models may also refuse a temperature.</p>
+                </>
+              )}
               <p className="muted small">NovelCrafter sends no sampling settings, so the server defaults apply. Leave these empty to behave the same.</p>
               <div className="row">
                 <label className="grow">Temperature<input className="input" type="number" step="0.05" min="0" max="2" value={s.temperature ?? ''} onChange={(e) => set({ temperature: e.target.value === '' ? null : Number(e.target.value) })} /></label>

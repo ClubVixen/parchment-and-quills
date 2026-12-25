@@ -39,7 +39,7 @@ const DEFAULT_SETTINGS = {
   connections: {}, // provider -> { baseUrl, apiKey, model }, so switching providers keeps each one's key
   savedConnections: [], // named connections to switch between: { id, name, provider, baseUrl, apiKey, model, effort, temperature, maxTokens }
   activeConnection: '', // id of the saved connection in use ('' = none)
-  effort: '', // Claude only: low | medium | high | xhigh | max ('' = model default)
+  effort: '', // Claude: low | medium | high | xhigh | max; OpenAI also none | minimal ('' = model default)
   baseUrl: 'http://192.168.0.48:8000/v1',
   apiKey: 'novelcrafter-local',
   model: 'GLM-5.3-Flash',

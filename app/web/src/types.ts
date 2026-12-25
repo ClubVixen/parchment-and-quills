@@ -114,7 +114,7 @@ export type Thread = {
 };
 
 export type Provider = 'local' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom';
-export type Connection = { baseUrl: string; apiKey: string; model: string };
+export type Connection = { baseUrl: string; apiKey: string; model: string; effort?: string };
 export type CustomOption = { value: string; definition: string };
 
 export type SavedConnection = {
@@ -130,7 +130,7 @@ export type Settings = {
   savedConnections: SavedConnection[];
   /** Id of the saved connection in use, '' when the current settings aren't one of them. */
   activeConnection: string;
-  /** Claude only: '' (model default) | low | medium | high | xhigh | max. */
+  /** How hard the model thinks. Claude: '' (model default) | low | medium | high | xhigh | max; OpenAI also none | minimal. */
   effort: string;
   /** Your own answers for prompt inputs (e.g. genres) with a definition sent to the AI; keyed by input name. */
   customOptions: Record<string, CustomOption[]>;
