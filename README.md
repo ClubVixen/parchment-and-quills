@@ -35,6 +35,7 @@ Your novels, each with its own cover.
 
 ### Plan
 Acts, chapters, and scene cards, each with a summary, beats, and codex mentions. The codex sidebar is on the left.
+Click a codex entry to read it nicely formatted, and **✎ Edit** to change it.
 
 ![Plan view](docs/screenshots/plan.png)
 

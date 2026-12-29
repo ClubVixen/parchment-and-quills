@@ -868,3 +868,33 @@ button.fold-letter:hover { filter: brightness(.85); }
 .import-part-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .import-part-head .input { flex: 1 1 200px; width: auto; min-width: 0; }
 .import-part .prose-diff { max-height: 46vh; overflow: auto; margin-top: 8px; padding: 0 8px; }
+/* codex entries: reading and editing */
+.codex-title { font-size: 25px; line-height: 1.2; overflow-wrap: anywhere; }
+.codex-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.codex-aka { font-size: 13.5px; margin-bottom: 4px; }
+.codex-text { font-family: var(--serif); font-size: 17px; line-height: 1.7; margin-top: 14px; max-width: 74ch; overflow-wrap: break-word; }
+.codex-text > * { margin: 0 0 .8em; }
+.codex-text > :last-child { margin-bottom: 0; }
+.codex-text h2, .codex-text h3, .codex-text h4 { line-height: 1.3; margin: 1.3em 0 .4em; }
+.codex-text > :first-child { margin-top: 0; }
+.codex-text h2 { font-size: 22px; }
+.codex-text h3 { font-size: 19px; }
+.codex-text h4 { font: 700 13px/1.4 var(--sans); letter-spacing: .05em; color: var(--muted); }
+.codex-text ul, .codex-text ol { padding-left: 1.4em; }
+.codex-text li { margin-bottom: .35em; }
+.codex-text blockquote { padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--muted); }
+.codex-text blockquote p { margin: 0; }
+.codex-text a { color: var(--link); text-decoration: underline; }
+.codex-text dl { border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); padding: 8px 14px; }
+.codex-text dl > div { display: grid; grid-template-columns: minmax(90px, 160px) 1fr; gap: 14px; padding: 4px 0; }
+.codex-text dl > div + div { border-top: 1px solid var(--line); }
+.codex-text dt { font: 600 13px/29px var(--sans); color: var(--muted); }
+.codex-text dd { margin: 0; }
+.codex-edit-tools { display: flex; gap: 4px; margin-bottom: 6px; }
+.codex-edit textarea { width: 100%; font-family: var(--serif); font-size: 16px; line-height: 1.6; }
+.codex-count { white-space: nowrap; }
+@media (max-width: 600px) {
+  .codex-text dl > div { grid-template-columns: 1fr; gap: 0; }
+  .codex-modal-head { flex-wrap: wrap; justify-content: flex-start; }
+  .codex-modal-head .codex-head { flex: 1 0 100%; }
+}

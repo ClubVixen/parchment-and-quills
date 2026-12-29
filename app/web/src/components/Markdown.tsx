@@ -61,6 +61,29 @@ export function Markdown({ text }: { text: string }) {
   return <div className="md">{out}</div>;
 }
 
+/**
+ * Bold, italics, code and links inside a line of the user's own text. Stricter than `inline`: underscores and
+ * spaced-out stars stay as typed, so names like is_sister and sums like 2 * 3 are left alone.
+ */
+export function emphasis(s: string): ReactNode {
+  const re = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])|\*\*\*([^*\s](?:[^*]*[^*\s])?)\*\*\*|\*\*([^*\s](?:[^*]*[^*\s])?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*|`([^`]+)`/g;
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const m of s.matchAll(re)) {
+    if (m.index! > last) parts.push(s.slice(last, m.index));
+    const key = parts.length;
+    if (m[1]) parts.push(<a key={key} href={m[1]} target="_blank" rel="noreferrer">{m[1]}</a>);
+    else if (m[2]) parts.push(<strong key={key}><em>{m[2]}</em></strong>);
+    else if (m[3]) parts.push(<strong key={key}>{m[3]}</strong>);
+    else if (m[4]) parts.push(<em key={key}>{m[4]}</em>);
+    else parts.push(<code key={key}>{m[5]}</code>);
+    last = m.index! + m[0].length;
+  }
+  if (!parts.length) return s;
+  if (last < s.length) parts.push(s.slice(last));
+  return parts;
+}
+
 function inline(s: string): ReactNode[] {
   const parts: ReactNode[] = [];
   const re = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`)/g;

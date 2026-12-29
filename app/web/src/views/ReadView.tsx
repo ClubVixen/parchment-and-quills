@@ -10,6 +10,7 @@ import { ChangeButtons, newChaptersAfter, newScenesAfter, ProseDiff, sceneChange
 import { changeLabel, sceneWithChanges } from '../changes';
 import { beatColor, chapterNumber, chapterWords, paragraphs, textBlocks, serializeScene } from '../util';
 import { AudioPlayer } from '../components/Audio';
+import { emphasis } from '../components/Markdown';
 
 export const READ_FONTS = [
   { name: 'Open Sans', css: "'Open Sans', sans-serif" },
@@ -201,7 +202,7 @@ export function ReadView() {
                               }
                               if (end) out.push(<div key={`e${i}`} data-para={n}><EndingCard ending={end} color={graph.routes.find((r) => r.name === end.route)?.color} /></div>);
                               else out.push(<p key={n} data-para={n} className={reading === n ? 'reading' : ''}
-                                onClick={listening ? () => setSeek({ para: n, n: Date.now() }) : undefined}>{lines[i]}</p>);
+                                onClick={listening ? () => setSeek({ para: n, n: Date.now() }) : undefined}>{emphasis(lines[i])}</p>);
                               i++;
                             }
                             return out;

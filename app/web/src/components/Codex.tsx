@@ -6,6 +6,8 @@ import { ExportDialog } from './Export';
 import { TagInput } from './TagInput';
 import { ChangeCard } from './Changes';
 import { defaultScriptName } from '../script';
+import { plainText } from '../codextext';
+import { CodexText, CodexTextEdit } from './CodexText';
 
 const TYPE_LABEL: Record<CodexType, string> = { character: 'Characters', location: 'Locations', object: 'Objects', lore: 'Lore', subplot: 'Subplots', other: 'Other' };
 const TYPE_ICON: Record<CodexType, string> = { character: '👤', location: '📍', object: '🗝', lore: '📜', subplot: '🧵', other: '◆' };
@@ -58,7 +60,7 @@ export function CodexPanel() {
                   <div className="codex-item-body">
                     <div className="codex-name">{e.name || <i className="muted">Unnamed</i>} {e.alwaysInclude && <span className="chip tiny" title="Always sent to the AI">always</span>}{aiPending.some((c) => c.entryId === e.id) && <span className="chip tiny ai-chip" title="The AI proposed a change to this entry; open it to review">✦ AI edit</span>}</div>
                     {!!e.tags.length && <div className="chips">{e.tags.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
-                    <div className="muted small clamp2">{e.description}</div>
+                    <div className="muted small clamp2">{plainText(e.description)}</div>
                   </div>
                 </div>
               ))}
@@ -77,6 +79,8 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
   const entry = novel.codex.find((e) => e.id === id);
   const proposals = changes.filter((c) => c.status === 'pending' && c.kind === 'codexEntry' && c.entryId === id);
   const [exporting, setExporting] = useState(false);
+  // Entries open formatted for reading; a new, empty one opens ready to fill in.
+  const [editing, setEditing] = useState(!!entry && (!entry.name || !entry.description.trim()));
   const [tab, setTab] = useState<'details' | 'research' | 'mentions'>('details');
   const [aliasText, setAliasText] = useState(entry?.aliases.join(', ') || '');
   const [scriptText, setScriptText] = useState(entry?.scriptNames?.join(', ') || '');
@@ -88,14 +92,18 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
+        <div className="modal-head codex-modal-head">
           <div className="codex-head">
+            {editing ? <>
             <select className="input inline" value={entry.type} onChange={(e) => set((x) => { x.type = e.target.value as CodexType; })}>
               {CODEX_TYPES.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
             </select>
             <input className="input title-input" placeholder="Name" autoFocus={!entry.name} value={entry.name} onChange={(e) => set((x) => { x.name = e.target.value; })} />
-            <span className="muted small">{count} mentions</span>
+            </> : <h2 className="codex-title">{entry.name || <span className="muted">Unnamed</span>}</h2>}
+            <span className="muted small codex-count">{count} mentions</span>
           </div>
+          {tab !== 'mentions' && <button className={editing ? 'btn primary' : 'btn'} onClick={() => setEditing(!editing)}
+            title={editing ? 'See it formatted (your changes are already saved)' : 'Change this entry'}>{editing ? '✓ Done' : '✎ Edit'}</button>}
           <button className="btn ghost" onClick={onClose}>× Close</button>
         </div>
         <div className="tabs">
@@ -105,7 +113,19 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
         </div>
         <div className="modal-body form">
           {proposals.map((c) => <ChangeCard key={c.id} change={c} inBook />)}
-          {tab === 'details' && (
+          {tab === 'details' && !editing && (
+            <div onDoubleClick={() => setEditing(true)}>
+              <div className="codex-facts">
+                <span className="chip">{TYPE_ICON[entry.type]} {entry.type[0].toUpperCase() + entry.type.slice(1)}</span>
+                {entry.tags.map((t, i) => <span key={i} className="chip">{t}</span>)}
+                <span className="muted small">{entry.alwaysInclude ? 'Always sent to the AI' : entry.includeInAI !== false ? 'Sent to the AI when mentioned' : 'Not sent to the AI'}</span>
+              </div>
+              {!!entry.aliases.length && <div className="codex-aka"><span className="muted">Also called</span> {entry.aliases.join(', ')}</div>}
+              {!!entry.scriptNames?.length && <div className="codex-aka"><span className="muted">In scripts</span> {entry.scriptNames.join(', ')}</div>}
+              {entry.description.trim() ? <CodexText text={entry.description} /> : <p className="muted">No description yet.</p>}
+            </div>
+          )}
+          {tab === 'details' && editing && (
             <>
               <label>Aliases / Nicknames <span className="muted small">(comma separated; all names are detected in your prose and chats)</span>
                 <input className="input" value={aliasText} onChange={(e) => { setAliasText(e.target.value); set((x) => { x.aliases = splitList(e.target.value); }); }} />
@@ -120,20 +140,27 @@ export function CodexEditor({ id, onClose }: { id: string; onClose: () => void }
                 <div className="field-head"><b>Tags</b> <span className="muted small">(type to pick from tags you've used; Enter or comma adds)</span></div>
                 <TagInput value={entry.tags} known={novel.codex.filter((e) => e.id !== id).flatMap((e) => e.tags)} onChange={(tags) => set((x) => { x.tags = tags; })} />
               </div>
-              <label>Description <span className="muted small">(this is what the AI sees)</span>
-                <textarea className="input" rows={14} value={entry.description} onChange={(e) => set((x) => { x.description = e.target.value; })} />
-              </label>
+              <div className="field">
+                <div className="field-head"><b>Description</b> <span className="muted small">(this is what the AI sees)</span></div>
+                <CodexTextEdit label="Description" rows={16} value={entry.description} onChange={(v) => set((x) => { x.description = v; })} />
+              </div>
               <div className="row">
                 <label className="check"><input type="checkbox" checked={!!entry.alwaysInclude} onChange={(e) => set((x) => { x.alwaysInclude = e.target.checked; })} /> Always include in AI context</label>
                 <label className="check"><input type="checkbox" checked={entry.includeInAI !== false} onChange={(e) => set((x) => { x.includeInAI = e.target.checked; })} /> Include when mentioned</label>
               </div>
             </>
           )}
-          {tab === 'research' && (
-            <label>Private notes <span className="muted small">(never sent to the AI)</span>
-              <textarea className="input" rows={18} value={entry.research || ''} onChange={(e) => set((x) => { x.research = e.target.value; })} />
-            </label>
-          )}
+          {tab === 'research' && (editing ? (
+            <div className="field">
+              <div className="field-head"><b>Private notes</b> <span className="muted small">(never sent to the AI)</span></div>
+              <CodexTextEdit label="Private notes" rows={18} value={entry.research || ''} onChange={(v) => set((x) => { x.research = v; })} />
+            </div>
+          ) : (
+            <div onDoubleClick={() => setEditing(true)}>
+              <div className="muted small">Private notes, never sent to the AI</div>
+              {entry.research?.trim() ? <CodexText text={entry.research} /> : <p className="muted">No notes yet.</p>}
+            </div>
+          ))}
           {tab === 'mentions' && <Mentions entry={entry} onOpen={(sid) => { onClose(); focusScene(sid); }} />}
         </div>
         <div className="modal-foot">
