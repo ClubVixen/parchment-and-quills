@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.js';
-import { branchingFor, buildMessages, editingInstructions, povInstruction } from './context.js';
+import { branchingFor, buildMessages, CHAT_ROLE, editingInstructions, povInstruction } from './context.js';
 import { listModels, PROVIDERS, streamChat } from './ai.js';
 import { listVoices, synthesize } from './tts.js';
 import { aiSpeakers, getScript, saveScript } from './audio.js';
@@ -197,10 +197,10 @@ function prepare(body) {
   // Chat edit mode: give the AI the current text of the target scenes and the <revision> format.
   const editing = task.kind === 'chat' ? editingInstructions(novel, body.target, built.codex) : '';
   // Summaries are always third person by design; everything else gets the book's POV spelled out.
-  const pov = task.kind === 'summary' || task.kind === 'beatsFromText' ? '' : povInstruction(novel, task.sceneId || (body.target?.type === 'scene' ? body.target.id : null));
+  const pov = task.kind === 'summary' || task.kind === 'beatsFromText' ? '' : povInstruction(novel, task.sceneId || (body.target?.type === 'scene' ? body.target.id : null), { chat: task.kind === 'chat' });
   // Branching novels: every chat knows the choice markup and the story map; rewrites of tagged text know the markup.
   const branching = task.kind === 'summary' || task.kind === 'beatsFromText' ? '' : branchingFor(novel, task, body.context || []);
-  const extraSystem = [pov, branching, editing].filter(Boolean).join('\n\n');
+  const extraSystem = [pov, branching, editing, task.kind === 'chat' ? CHAT_ROLE : ''].filter(Boolean).join('\n\n');
   if (extraSystem) {
     const sys = built.messages.find((m) => m.role === 'system');
     if (sys) sys.content += `\n\n${extraSystem}`;

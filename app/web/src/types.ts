@@ -191,6 +191,9 @@ export type Change = {
   chapterId?: string;
   afterSceneId?: string | null;
   afterChapterId?: string | null;
+  /** New scenes and chapters: the id it gets when accepted, and those from the same reply that go before it. */
+  newId?: string;
+  afterNew?: string[];
   title?: string;
   summary?: string;
   text?: string;

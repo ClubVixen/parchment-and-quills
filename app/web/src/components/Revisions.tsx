@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useWorkspace } from '../views/Workspace';
 import { Diff } from './History';
 import { Markdown } from './Markdown';
-import { blankScene, chapterNumber, flatScenes, newId, numberedItems, parseReply, parseSceneText, sceneLabel, sceneRef, serializeScene, wordCount, type EditTag, type ReplyPart, type SceneRef } from '../util';
+import { beatGroups, blankScene, chapterNumber, flatScenes, newId, parseReply, parseSceneText, sceneLabel, sceneRef, serializeScene, wordCount, type EditTag, type ReplyPart, type SceneRef } from '../util';
 import { ChangeButtons, ChangeCard } from './Changes';
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -121,13 +121,16 @@ function CommitAll({ revisions }: { revisions: { ref: string; text: string }[] }
   );
 }
 
-/** "Add these beats to a scene" for replies that contain a numbered list. */
+/** "Add these beats…" for replies that only list beats in their text: one button per list (per planned chapter). */
 function AddBeats({ content }: { content: string }) {
+  const groups = beatGroups(content);
+  return <>{groups.map((g, i) => <AddBeatGroup key={i} {...g} />)}</>;
+}
+
+function AddBeatGroup({ heading, title, items }: { heading: string; title: string; items: string[] }) {
   const { novel, update, focusScene } = useWorkspace();
-  const items = numberedItems(content);
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<{ sceneId: string; text: string } | null>(null);
-  if (items.length < 2) return null;
   const scenes = flatScenes(novel);
   const add = (choice: string) => {
     let sceneId = choice;
@@ -137,6 +140,14 @@ function AddBeats({ content }: { content: string }) {
       sceneId = scene.id;
       update((n) => { n.acts.flatMap((a) => a.chapters).find((c) => c.id === choice.slice(4))?.scenes.push(scene); });
     }
+    if (choice.startsWith('chapter:')) {
+      const scene = blankScene();
+      sceneId = scene.id;
+      update((n) => {
+        const act = n.acts.find((a) => a.chapters.some((c) => c.id === choice.slice(8)));
+        act?.chapters.splice(act.chapters.findIndex((c) => c.id === choice.slice(8)) + 1, 0, { id: newId(), title, scenes: [scene] });
+      });
+    }
     update((n) => {
       for (const a of n.acts) for (const c of a.chapters) for (const s of c.scenes) if (s.id === sceneId) {
         // Beats are summaries; assign text to them later by highlighting it in Write mode.
@@ -145,7 +156,7 @@ function AddBeats({ content }: { content: string }) {
       }
     });
     const f = scenes.find((x) => x.scene.id === sceneId);
-    setDone({ sceneId, text: `Added ${items.length} beats to ${f ? sceneLabel(f) : 'a new scene'}.` });
+    setDone({ sceneId, text: `Added ${items.length} beats to ${f ? sceneLabel(f) : choice.startsWith('chapter:') ? 'a new chapter' : 'a new scene'}.` });
     setOpen(false);
   };
   return (
@@ -154,7 +165,10 @@ function AddBeats({ content }: { content: string }) {
         <span className="muted small">{done.text} <button className="btn ghost tiny" onClick={() => focusScene(done.sceneId)}>Open in Write</button></span>
       ) : open ? (
         <select className="input inline" autoFocus value="" onChange={(e) => e.target.value && add(e.target.value)} onBlur={() => setOpen(false)}>
-          <option value="">Add {items.length} beats to which scene?</option>
+          <option value="">Add {items.length} beats where?</option>
+          <optgroup label="As a new chapter after…">
+            {novel.acts.flatMap((a) => a.chapters).map((c) => <option key={c.id} value={`chapter:${c.id}`}>Chapter {chapterNumber(novel, c.id)}{c.title ? `: ${c.title}` : ''}</option>)}
+          </optgroup>
           <optgroup label="New scene at the end of…">
             {novel.acts.flatMap((a) => a.chapters).map((c) => <option key={c.id} value={`new:${c.id}`}>Chapter {chapterNumber(novel, c.id)}{c.title ? `: ${c.title}` : ''}</option>)}
           </optgroup>
@@ -163,7 +177,7 @@ function AddBeats({ content }: { content: string }) {
           </optgroup>
         </select>
       ) : (
-        <button className="btn ghost tiny" onClick={() => setOpen(true)}>∿ Add these {items.length} beats to a scene…</button>
+        <button className="btn ghost tiny" onClick={() => setOpen(true)}>∿ Add {heading ? `“${heading.length > 60 ? heading.slice(0, 59) + '…' : heading}” (${items.length} beats)` : `these ${items.length} beats`} to the book…</button>
       )}
     </div>
   );

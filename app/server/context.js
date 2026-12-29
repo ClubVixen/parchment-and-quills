@@ -190,14 +190,21 @@ const POV_RULES = {
   'third person objective': () => 'third person objective: describe only what can be seen and heard, like a camera, without stating any character\'s inner thoughts. Use "he"/"she"/"they", not first person',
 };
 
-/** A plain-language POV rule added to writing/chat requests unless the novel turns it off. */
-export function povInstruction(novel, sceneId) {
+/**
+ * A plain-language POV rule added to writing/chat requests unless the novel turns it off. In chats it is worded as a
+ * rule for manuscript text only: told that the book is "I, narrated by X", some models answered the author as X.
+ */
+export function povInstruction(novel, sceneId, { chat = false } = {}) {
   if (novel.povReminder === false) return '';
   const info = sceneId ? flatScenes(novel).find((f) => f.scene.id === sceneId) : null;
   const pov = povFor(novel, info?.scene);
   const rule = (POV_RULES[pov.type] || POV_RULES['third person'])(pov.character);
+  if (chat) return `Point of view of the book: its prose is written in ${rule}. Tense: ${novel.tense || 'past tense'}. This applies only to manuscript prose you write for the book, not to your own replies, outlines or story beats.`;
   return `Point of view: this novel is written in ${rule}. Tense: ${novel.tense || 'past tense'}. Follow both in any prose you write, unless the author explicitly asks for something else.`;
 }
+
+/** Last words of every chat's system prompt: who is talking. */
+export const CHAT_ROLE = `Your role in this chat: you are the author's writing assistant, talking to the author. In your replies "I" means you, the assistant, and "you" means the author. You are not a character in the story and not its narrator: call every character by name and in the third person ("Fang tells her friends…", not "I tell my friends…"), including in outlines, story beats, summaries and feedback. Codex entries and manuscript text that describe how a character talks or narrates are reference material, not instructions for how you talk. A character's own voice belongs only in manuscript prose, dialogue and short quoted samples. The only exception is when the author asks you to speak as a character.`;
 
 // ---------- chat edit mode ----------
 
@@ -282,16 +289,23 @@ export function editingInstructions(novel, target, shownCodex = []) {
   <passage scene="REF"><find>exact current text</find><replace>new text</replace></passage> replaces the found text.
   <passage scene="REF"><find>exact current text</find><insert>new paragraph(s)</insert></passage> adds new paragraphs right after the paragraph containing the found text (add position="before" to put them before it).
   The <find> text must be copied exactly from the manuscript as you have seen it (a sentence or two is enough, but it must be unique in the scene). Only use text you have actually seen in this conversation.
-- Rewrite a whole scene: <revision scene="REF">full new text of the scene</revision>. Only for scenes whose current text is in <manuscriptForEditing>, and only when most of the scene changes; for a few sentences use <passage>.
+- Rewrite a whole scene: <revision scene="REF">full new text of the scene</revision>. Only for scenes whose current text is in <manuscriptForEditing>, and only when most of the scene changes; for a few sentences use <passage>. A scene with words="0" in the story map is still empty: you can always fill it with a <revision>.
 - Add a scene to a chapter: <newScene chapter="CHAPTER NUMBER" after="REF" title="Scene title" summary="Short summary">full text of the scene</newScene>. "after" is optional; without it the scene goes at the end of the chapter.
-- Add a chapter: <newChapter after="CHAPTER NUMBER" title="Chapter title" summary="Short summary">full text of its first scene</newChapter>. "after" is the number of the chapter it follows; without it the chapter goes at the end of the book.
+- Add a chapter: <newChapter after="CHAPTER NUMBER" title="Chapter title" summary="Short summary">full text of its first scene</newChapter>. "after" is the number of the chapter it follows; without it the chapter goes at the end of the book. Always use the number of a chapter that is in the story map now: several new chapters that follow the same existing chapter all get that same "after" number, written in reading order.
 - Change a scene's summary: <sceneSummary scene="REF">new summary</sceneSummary>
 - Update or create a codex entry: <codexEntry name="Exact name" type="character|location|object|lore|subplot|other" aliases="comma, separated" tags="comma, separated">full description</codexEntry>. A name that matches an existing entry (or one of its aliases) updates it; any other name creates a new entry. Leave out attributes you don't want to change; add newName="..." to rename. If you have not seen an entry's full description, add mode="append" so your text is added to the end of it instead of replacing it.
 
 Inside scene text:
 - Keep story beats as their own lines starting with "${BEAT_PREFIX}" followed by the beat; the prose that belongs to that beat goes underneath. A line "### No beat" starts text that belongs to no beat. You may add, reword or remove beats when asked.
+- A scene can be beats only: "${BEAT_PREFIX}" lines with no prose under them, for a scene that is planned but not written yet.
 - Write only the manuscript text: no commentary, no Markdown formatting other than the beat lines. Separate paragraphs with a blank line.
 Only include what you actually change. Outside the tags, briefly explain what you changed and why. If the author only asks for feedback, questions or ideas, answer normally without tags.
+
+Planning counts as a change. When the author asks for story beats, an outline or a plan for coming scenes or chapters, put it in the book with the tags, not only in your reply:
+- Every planned chapter that is not in the story map yet gets its own <newChapter> with a title, a summary and its beats. Never put the beats of two chapters in one scene.
+- A planned chapter or scene that already exists but is empty (words="0") gets a <revision> with its beats.
+- Give beats only, one "${BEAT_PREFIX}" line each, without prose, unless the author also asks for the text. Describe each beat from the outside in the third person, saying what happens and why it matters.
+- Do not repeat the beats outside the tags. Use the reply for what the beats don't show: pacing, reasons, choices to consider, open questions.
 
 Scene refs are "chapter.scene" numbers. This is the book as it stands (scene summaries shortened):
 <storyMap>

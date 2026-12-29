@@ -232,6 +232,23 @@ export function numberedItems(text: string) {
   return beats.length >= 2 ? beats : list;
 }
 
+/**
+ * The numbered lists of a reply, kept apart by the heading above each ("Chapter 2 – …" and "Chapter 3 – …" are two
+ * plans, not one). `title` is that heading without its "Chapter N" part.
+ */
+export function beatGroups(text: string): { heading: string; title: string; items: string[] }[] {
+  const groups: { heading: string; lines: string[] }[] = [{ heading: '', lines: [] }];
+  for (const line of text.replace(/\r/g, '').split('\n')) {
+    const h = line.match(/^\s*#{1,6}\s+(.+)$/) || line.match(/^\s*\*\*([^*]+)\*\*:?\s*$/);
+    if (h) groups.push({ heading: plain(h[1]), lines: [] }); else groups[groups.length - 1].lines.push(line);
+  }
+  const out = groups.map((g) => ({ heading: g.heading, title: g.heading.replace(/^(chapter|scene)\s+\d+\s*[:.–—-]*\s*/i, ''), items: numberedItems(g.lines.join('\n')) }))
+    .filter((g) => g.items.length >= 2);
+  if (out.length) return out;
+  const items = numberedItems(text);
+  return items.length >= 2 ? [{ heading: '', title: '', items }] : [];
+}
+
 export const sceneRef = (r: SceneRef) => `${r.chapterNo}.${r.sceneNo}`;
 
 // ---------- misc ----------

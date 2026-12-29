@@ -60,6 +60,9 @@ export function changesFromReply(novel, content, { threadId, messageId, newId })
     return k ? novel.codex.find((e) => e.name.trim().toLowerCase() === k || (e.aliases || []).some((a) => a.trim().toLowerCase() === k)) : undefined;
   };
   const out = [];
+  // New scenes and chapters know their id beforehand, and which ones from this reply come before them at the same
+  // spot, so they end up in the order the AI wrote them however the author accepts them.
+  const before = (kind, key, at) => out.filter((c) => c.kind === kind && c[key] === at).map((c) => c.newId);
   parseEdits(content).forEach(({ tag, attrs, body }, index) => {
     const base = { id: newId(), threadId, messageId, index, kind: tag, status: 'pending', createdAt: new Date().toISOString() };
     if (tag === 'revision') {
@@ -78,10 +81,12 @@ export function changesFromReply(novel, content, { threadId, messageId, newId })
       const after = byRef(attrs.after);
       const chapter = chapterByNo(attrs.chapter) || after?.chapter;
       if (!chapter || !body.trim()) return;
-      out.push({ ...base, chapterId: chapter.id, afterSceneId: after?.chapter === chapter ? after.scene.id : null, title: attrs.title || '', summary: attrs.summary || '', text: body });
+      const afterSceneId = after?.chapter === chapter ? after.scene.id : null;
+      out.push({ ...base, newId: newId(), afterNew: afterSceneId ? before('newScene', 'afterSceneId', afterSceneId) : [], chapterId: chapter.id, afterSceneId, title: attrs.title || '', summary: attrs.summary || '', text: body });
     } else if (tag === 'newChapter') {
       if (!body.trim() && !attrs.summary) return;
-      out.push({ ...base, afterChapterId: chapterByNo(attrs.after)?.id || null, title: attrs.title || '', summary: attrs.summary || '', text: body });
+      const afterChapterId = chapterByNo(attrs.after)?.id || null;
+      out.push({ ...base, newId: newId(), afterNew: afterChapterId ? before('newChapter', 'afterChapterId', afterChapterId) : [], afterChapterId, title: attrs.title || '', summary: attrs.summary || '', text: body });
     } else if (tag === 'sceneSummary') {
       const f = byRef(attrs.scene);
       if (!f || norm(f.scene.summary) === norm(body)) return;

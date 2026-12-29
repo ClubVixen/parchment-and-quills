@@ -44,6 +44,9 @@ export function sceneWithChanges(scene: Scene, list: Change[]): Scene {
   return copy;
 }
 
+/** Index to insert at: after the last of the given items that is there, else -1. */
+const after = (list: { id: string }[], ids: (string | null | undefined)[]) => Math.max(-1, ...ids.map((id) => list.findIndex((x) => x.id === id)));
+
 /** Apply one change to a (draft) novel. Returns the id of the scene to show afterwards, if any. */
 export function applyChange(n: Novel, c: Change): string | undefined {
   if (c.kind === 'passage') {
@@ -73,15 +76,16 @@ export function applyChange(n: Novel, c: Change): string | undefined {
     const chapter = n.acts.flatMap((a) => a.chapters).find((x) => x.id === c.chapterId);
     if (!chapter) throw new Error('That chapter no longer exists.');
     const scene = sceneFromText(c.title || '', c.summary || '', c.text || '');
-    const at = c.afterSceneId ? chapter.scenes.findIndex((s) => s.id === c.afterSceneId) : -1;
+    if (c.newId) scene.id = c.newId;
+    const at = after(chapter.scenes, [c.afterSceneId, ...(c.afterNew || [])]);
     chapter.scenes.splice(at >= 0 ? at + 1 : chapter.scenes.length, 0, scene);
     return scene.id;
   }
   if (c.kind === 'newChapter') {
     const scene = sceneFromText('', c.summary || '', c.text || '');
-    const chapter = { id: newId(), title: c.title || '', scenes: [scene] };
+    const chapter = { id: c.newId || newId(), title: c.title || '', scenes: [scene] };
     const act = n.acts.find((a) => a.chapters.some((x) => x.id === c.afterChapterId));
-    if (act) act.chapters.splice(act.chapters.findIndex((x) => x.id === c.afterChapterId) + 1, 0, chapter);
+    if (act) act.chapters.splice(after(act.chapters, [c.afterChapterId, ...(c.afterNew || [])]) + 1, 0, chapter);
     else (n.acts.at(-1) || (n.acts[0] = { id: newId(), title: '', chapters: [] })).chapters.push(chapter);
     return scene.id;
   }
