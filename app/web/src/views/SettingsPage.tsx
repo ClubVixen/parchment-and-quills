@@ -41,7 +41,7 @@ export function SettingsPage() {
       await save();
       const m = await api.models();
       setModels(m);
-      setStatus({ ok: true, text: `Connected. ${m.length} model(s)${m.length ? `: ${m.slice(0, 15).map((x) => `${x.id}${x.maxLen ? ` (${x.maxLen.toLocaleString()} ctx)` : ''}`).join(', ')}${m.length > 15 ? '…' : ''}` : ''}` });
+      setStatus({ ok: true, text: `Connected. ${m.length} model${m.length === 1 ? '' : 's'}${m.length ? ': pick one below' : ''}.` });
     } catch (e) { setStatus({ ok: false, text: (e as Error).message }); }
   };
   const ownUrl = provider === 'local' || provider === 'custom';
@@ -108,12 +108,12 @@ export function SettingsPage() {
           <p className="muted small">{KEY_HINT[provider]}{provider !== 'local' && ' Text you send to the AI (your scenes, codex, chats) goes to this company.'}</p>
           <label>Default model
             <div className="row">
-              <input className="input grow" value={s.model} onChange={(e) => set({ model: e.target.value })} list="model-list" placeholder={presets?.[provider]?.model || 'model id'} />
-              <datalist id="model-list">{models.map((m) => <option key={m.id} value={m.id} />)}</datalist>
+              <input className="input grow" value={s.model} onChange={(e) => set({ model: e.target.value })} placeholder={presets?.[provider]?.model || 'model id'} />
               <button className="btn" onClick={test}>Test & load models</button>
             </div>
           </label>
           {status && <div className={status.ok ? 'notice' : 'alert'}>{status.text}</div>}
+          {models.length > 0 && <ModelList models={models} value={s.model} onPick={(model) => set({ model })} />}
           <h3>Generation</h3>
           {provider === 'anthropic' ? (
             <>
@@ -162,6 +162,25 @@ const PROVIDERS: Record<Tts['provider'], { label: string; hint: string }> = {
   elevenlabs: { label: 'ElevenLabs', hint: 'Cloud voices from elevenlabs.io: paste an API key from elevenlabs.io → Developers → API keys, then Get voices. Text you listen to is sent to ElevenLabs.' },
   openai: { label: 'OpenAI-compatible', hint: 'Any server with POST /audio/speech (OpenAI, Kokoro, etc.).' },
 };
+
+/** Every model the server offers, in a list that scrolls, with a filter for the long ones. */
+function ModelList({ models, value, onPick }: { models: { id: string; maxLen: number | null }[]; value: string; onPick: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const shown = models.filter((m) => m.id.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <div className="model-list">
+      {models.length > 8 && <input className="input" aria-label="Filter models" placeholder={`Filter ${models.length} models…`} value={q} onChange={(e) => setQ(e.target.value)} />}
+      <div className="model-list-items" role="listbox" aria-label="Models">
+        {shown.map((m) => (
+          <button key={m.id} type="button" role="option" aria-selected={m.id === value} className={m.id === value ? 'on' : ''} onClick={() => onPick(m.id)}>
+            <span>{m.id}</span>{m.maxLen ? <span className="muted tiny">{m.maxLen.toLocaleString()} ctx</span> : null}
+          </button>
+        ))}
+        {!shown.length && <div className="muted small">No model matches “{q}”.</div>}
+      </div>
+    </div>
+  );
+}
 
 const ELEVEN_MODELS = [
   ['eleven_multilingual_v2', 'Multilingual v2 (most natural, default)'],

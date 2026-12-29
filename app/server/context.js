@@ -24,7 +24,7 @@ function chapterNumber(novel, act, ci) {
   return ci + 1;
 }
 
-function sceneXml(info) {
+function fullSceneXml(info) {
   const title = `Chapter ${info.chapterNo} - ${info.scene.title || `Scene ${info.sceneNo}`}`;
   return `<scene title="${esc(title)}" number="${info.sceneNo}">${sceneText(info.scene)}</scene>`;
 }
@@ -38,8 +38,12 @@ export function storySoFar(novel, sceneId) {
 
 // ---------- codex ----------
 
-/** Entries relevant for `text`: always-included + mentioned + explicit ids, then one level of nested mentions. */
-export function relevantCodex(novel, text, extraIds = []) {
+/**
+ * Entries relevant for `text`: always-included + mentioned + explicit ids, then one level of nested mentions.
+ * With `pickedOnly` nothing is added by mention: just the explicit ids and the always-included entries.
+ */
+export function relevantCodex(novel, text, extraIds = [], pickedOnly = false) {
+  if (pickedOnly) return novel.codex.filter((e) => (e.alwaysInclude || extraIds.includes(e.id)) && e.includeInAI !== false);
   const ids = new Set([...novel.codex.filter((e) => e.alwaysInclude).map((e) => e.id), ...mentionedIds(novel.codex, text), ...extraIds]);
   const nested = novel.codex.filter((e) => ids.has(e.id)).map((e) => e.description).join('\n');
   for (const id of mentionedIds(novel.codex, nested)) ids.add(id);
@@ -48,10 +52,42 @@ export function relevantCodex(novel, text, extraIds = []) {
 
 // ---------- additional context ----------
 
+/** Scenes whose full text a chat sends under "Working on". */
+const targetScenes = (flat, target) => (!target ? [] : flat.filter((f) => target.type === 'novel' || (target.type === 'scene' ? f.scene.id === target.id : f.chapter.id === target.id)));
+
+/** The scenes whose full text a context item sends (none for summaries, notes, codex…). */
+const itemScenes = (flat, item) => (item.type === 'manuscript' ? flat
+  : ['act', 'chapter', 'scene'].includes(item.type) ? flat.filter((f) => f[item.type].id === item.id) : []);
+
+/**
+ * Drop repeats from the picked context, so no scene's full text is sent twice: the same item picked again, a scene
+ * inside a picked chapter, or text that already goes along under "Working on" (`target`). Returns the items to send
+ * and `elsewhere`, the ids of scenes to leave out of them.
+ */
+export function withoutRepeats(novel, items = [], target = null) {
+  const flat = flatScenes(novel);
+  const elsewhere = new Set(targetScenes(flat, target).map((f) => f.scene.id));
+  const covered = new Set(elsewhere), keep = new Set(), seen = new Set();
+  const size = { manuscript: 0, act: 1, chapter: 2, scene: 3 };
+  // Widest first, so a chapter wins over its scenes whatever order they were picked in.
+  for (const item of [...items].sort((a, b) => (size[a.type] ?? 4) - (size[b.type] ?? 4))) {
+    const key = `${item.type}:${item.id || item.text || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const ids = itemScenes(flat, item).map((f) => f.scene.id);
+    if (ids.length && ids.every((id) => covered.has(id))) continue;
+    ids.forEach((id) => covered.add(id));
+    keep.add(item);
+  }
+  return { items: items.filter((i) => keep.has(i)), elsewhere };
+}
+
 /** Turn the context picker's selections into XML strings (+ codex ids, which go to the codex block). */
-export function resolveContext(novel, items = []) {
+export function resolveContext(novel, items = [], elsewhere = new Set()) {
   const xml = [], codexIds = [];
   const flat = flatScenes(novel);
+  const sceneXml = (f) => (elsewhere.has(f.scene.id)
+    ? `<scene title="${esc(`Chapter ${f.chapterNo} - ${f.scene.title || `Scene ${f.sceneNo}`}`)}" number="${f.sceneNo}" note="full text in manuscriptForEditing"/>` : fullSceneXml(f));
   for (const item of items) {
     if (item.type === 'codex') codexIds.push(item.id);
     else if (item.type === 'outline') { const s = storySoFar(novel, null); if (s) xml.push(s.replace('storySoFar>', 'novelOutline>').replace('</storySoFar>', '</novelOutline>')); }
@@ -214,7 +250,7 @@ export function normalizeScene(scene) {
  */
 export function editingInstructions(novel, target, shownCodex = []) {
   const flat = flatScenes(novel);
-  const editable = !target ? [] : flat.filter((f) => target.type === 'novel' || (target.type === 'scene' ? f.scene.id === target.id : f.chapter.id === target.id));
+  const editable = targetScenes(flat, target);
   const ref = (f) => `${f.chapterNo}.${f.sceneNo}`;
 
   const map = [];
@@ -303,14 +339,17 @@ export function withDefinitions(inputs, defs, settings) {
  * Render `prompt` for a task.
  * task: { kind:'beat', sceneId, beatId } | { kind:'summary', sceneId } | { kind:'replace', sceneId, blockId, start, end }
  *     | { kind:'chat', history:[{role,content}], message } | { kind:'beatsFromText', sceneId }
+ * Chats also take `target` ("Working on"; its text is added by editingInstructions, so it is left out of the picked
+ * context here) and `codexMode`: 'auto' adds entries by mention, 'picked' sends only picked and always-included ones.
  */
-export function buildMessages({ novel: original, settings, prompt, prompts, task, inputs = {}, context = [], model = '' }) {
+export function buildMessages({ novel: original, settings, prompt, prompts, task, inputs = {}, context = [], model = '', target = null, codexMode = 'auto' }) {
   const novel = structuredClone(original);
   for (const a of novel.acts) for (const c of a.chapters) for (const sc of c.scenes) normalizeScene(sc);
   const flat = flatScenes(novel);
   const cur = flat.find((f) => f.scene.id === task.sceneId) || null;
   const scene = cur?.scene;
-  const extra = resolveContext(novel, context);
+  const { items, elsewhere } = withoutRepeats(novel, context, task.kind === 'chat' ? target : null);
+  const extra = resolveContext(novel, items, elsewhere);
 
   // NovelCrafter only knows "text before/after" when there is a position in a scene (beats and rewrites).
   const contents = { message: '' };
@@ -345,7 +384,7 @@ export function buildMessages({ novel: original, settings, prompt, prompts, task
     scanText = contents.message;
   } else if (task.kind === 'chat') {
     contents.message = task.message || '';
-    scanText = [...(task.history || []).map((m) => m.content), contents.message, ...extra.xml].join('\n');
+    scanText = [...(task.history || []).map((m) => m.content), contents.message, ...resolveContext(novel, context).xml].join('\n');
   }
 
   const inputDefs = effectiveInputs(prompt, prompts);
@@ -356,7 +395,7 @@ export function buildMessages({ novel: original, settings, prompt, prompts, task
     const f = m && flat.find((x) => x.scene.id === m[1]);
     if (f) scanText += `\n${f.scene.summary || ''}`;
   }
-  const codexEntries = task.kind === 'summary' ? [] : relevantCodex(novel, scanText, [...extra.codexIds, ...(scene?.codexIds || [])]);
+  const codexEntries = task.kind === 'summary' ? [] : relevantCodex(novel, scanText, [...extra.codexIds, ...(scene?.codexIds || [])], task.kind === 'chat' && codexMode === 'picked');
 
   const ctx = { vars: {}, fns: null };
   ctx.fns = createFunctions({

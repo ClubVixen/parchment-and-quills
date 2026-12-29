@@ -108,6 +108,8 @@ export type Thread = {
   context: ContextItem[];
   pinned: boolean;
   target?: EditTarget;
+  /** 'picked': send only the codex entries picked by hand (and always-included ones), none by mention. */
+  codexMode?: 'auto' | 'picked';
   createdAt: string;
   updatedAt: string;
   messages: ChatMessage[];
@@ -220,6 +222,7 @@ export type GenerateRequest = {
   inputs?: Record<string, string | string[]>;
   context?: ContextItem[];
   target?: EditTarget;
+  codexMode?: 'auto' | 'picked';
   task: Task;
 };
 

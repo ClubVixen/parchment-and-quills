@@ -67,14 +67,22 @@ export function useGeneration() {
 
 // ---------- model picker ----------
 
-let modelCache: Promise<{ id: string }[]> | null = null;
+// Kept per connection, so switching provider or key loads that one's models. A failed load is tried again next time.
+let modelCache: { key: string; list: Promise<{ id: string }[]> } | null = null;
 export function ModelSelect({ value, onChange }: { value: string; onChange: (m: string) => void }) {
   const { settings } = useApp();
   const [models, setModels] = useState<{ id: string }[]>([]);
+  const key = settings ? [settings.provider, settings.baseUrl, settings.apiKey].join('|') : '';
   useEffect(() => {
-    modelCache ??= api.models().catch(() => []);
-    modelCache.then(setModels);
-  }, []);
+    if (!key) return;
+    if (modelCache?.key !== key) {
+      const mine = { key, list: api.models().catch(() => { if (modelCache === mine) modelCache = null; return [] as { id: string }[]; }) };
+      modelCache = mine;
+    }
+    let live = true;
+    modelCache.list.then((m) => { if (live) setModels(m); });
+    return () => { live = false; };
+  }, [key]);
   return (
     <select className="input inline" value={value} onChange={(e) => onChange(e.target.value)} title="Model">
       <option value="">{settings?.model || 'Default model'} (default)</option>
@@ -97,15 +105,17 @@ export function Reasoning({ text, busy }: { text: string; busy?: boolean }) {
 
 // ---------- inputs form ----------
 
-export function InputsForm({ prompt, inputs, setInputs, context, setContext }: {
+export function InputsForm({ prompt, inputs, setInputs, context, setContext, autoCodex }: {
   prompt: Prompt; inputs: Inputs; setInputs: (i: Inputs) => void; context: ContextItem[]; setContext: (c: ContextItem[]) => void;
+  /** Chats: names of the codex entries that go along without being picked. */
+  autoCodex?: string[];
 }) {
   const set = (name: string, v: string | string[]) => setInputs({ ...inputs, [name]: v });
   const defs = promptInputs(prompt);
   const field = (inp: PromptInput) => (
     <div key={inp.name} className="field">
       <div className="field-head"><b>{inp.displayName || inp.name}</b> {inp.required && <span className="chip tiny">Required</span>} <span className="muted small">{inp.description}</span></div>
-      <InputField inp={inp} value={inputs[inp.name] ?? inp.default} onChange={(v) => set(inp.name, v)} context={context} setContext={setContext} />
+      <InputField inp={inp} value={inputs[inp.name] ?? inp.default} onChange={(v) => set(inp.name, v)} context={context} setContext={setContext} autoCodex={autoCodex} />
     </div>
   );
   // Like NovelCrafter, inputs marked hideInput (Instructions, beat Amount) sit behind "More options".
@@ -137,7 +147,8 @@ function groupOptions(options: string[]) {
   return groups;
 }
 
-function InputField({ inp, value, onChange, context, setContext }: {
+function InputField({ inp, value, onChange, context, setContext, autoCodex }: {
+  autoCodex?: string[];
   inp: PromptInput; value: string | string[] | undefined; onChange: (v: string | string[]) => void; context: ContextItem[]; setContext: (c: ContextItem[]) => void;
 }) {
   const { novel } = useWorkspace();
@@ -146,7 +157,7 @@ function InputField({ inp, value, onChange, context, setContext }: {
   const types = inp.types;
   const options = types.includes('dropdown') ? inp.options || [] : [];
   const allowText = types.includes('text');
-  if (types.includes('context')) return <ContextPicker value={context} onChange={setContext} />;
+  if (types.includes('context')) return <ContextPicker value={context} onChange={setContext} autoCodex={autoCodex} />;
   if (types.includes('checkbox')) return <label className="row small"><input type="checkbox" checked={value === 'true'} onChange={(e) => onChange(e.target.checked ? 'true' : '')} /> Yes</label>;
 
   if (types.includes('scene')) {
@@ -253,7 +264,7 @@ export function contextLabel(novel: ReturnType<typeof useWorkspace>['novel'], c:
   }
 }
 
-export function ContextPicker({ value, onChange }: { value: ContextItem[]; onChange: (c: ContextItem[]) => void }) {
+export function ContextPicker({ value, onChange, autoCodex = [] }: { value: ContextItem[]; onChange: (c: ContextItem[]) => void; autoCodex?: string[] }) {
   const { novel } = useWorkspace();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<ContextItem['type']>('outline');
@@ -267,7 +278,8 @@ export function ContextPicker({ value, onChange }: { value: ContextItem[]; onCha
     if (kind === 'outline' || kind === 'manuscript' || kind === 'storyMap') item = { type: kind };
     else if (kind === 'text') item = text.trim() ? { type: 'text', text } : null;
     else if (pick) item = { type: kind, id: pick } as ContextItem;
-    if (item) onChange([...value, item]);
+    const same = (c: ContextItem) => JSON.stringify(c) === JSON.stringify(item);
+    if (item && !value.some(same)) onChange([...value, item]);
     setOpen(false); setPick(''); setText('');
   };
 
@@ -313,7 +325,11 @@ export function ContextPicker({ value, onChange }: { value: ContextItem[]; onCha
           {kind === 'codex' && (
             <select className="input inline" value={pick} onChange={(e) => setPick(e.target.value)}>
               <option value="">Choose entry…</option>
-              {novel.codex.map((e) => <option key={e.id} value={e.id}>{e.name || 'Unnamed'}</option>)}
+              {novel.codex.map((e) => {
+                const picked = value.some((c) => c.type === 'codex' && c.id === e.id);
+                const note = picked ? ' (picked)' : e.includeInAI === false ? ' (set to never be sent)' : autoCodex.includes(e.name) ? ' (already sent)' : '';
+                return <option key={e.id} value={e.id} disabled={picked || e.includeInAI === false}>{e.name || 'Unnamed'}{note}</option>;
+              })}
             </select>
           )}
           {kind === 'text' && <textarea className="input" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Anything else the AI should know" />}

@@ -127,7 +127,7 @@ route('POST', '/api/novels/:id/chats', ({ id, body }) => {
   return thread;
 });
 route('PATCH', '/api/novels/:id/chats/:tid', ({ id, tid, body }) =>
-  store.updateThread(id, tid, (t) => { for (const k of ['title', 'promptId', 'inputs', 'context', 'pinned', 'target']) if (k in body) t[k] = body[k]; }));
+  store.updateThread(id, tid, (t) => { for (const k of ['title', 'promptId', 'inputs', 'context', 'pinned', 'target', 'codexMode']) if (k in body) t[k] = body[k]; }));
 route('DELETE', '/api/novels/:id/chats/:tid', ({ id, tid }) => { store.saveChats(id, store.getChats(id).filter((t) => t.id !== tid)); return { ok: true }; });
 /** Pending (undecided) changes proposed in these messages go away with them; decided ones stay as a record. */
 const dropPending = (novelId, messageIds) => {
@@ -193,7 +193,7 @@ function prepare(body) {
     }
     task = { ...task, message, history: msgs.map((m) => ({ role: m.role, content: m.content })) };
   }
-  const built = buildMessages({ novel, settings, prompt, prompts: allPrompts(), task, inputs: body.inputs || {}, context: body.context || [], model: body.model || settings.model });
+  const built = buildMessages({ novel, settings, prompt, prompts: allPrompts(), task, inputs: body.inputs || {}, context: body.context || [], model: body.model || settings.model, target: body.target || null, codexMode: body.codexMode });
   // Chat edit mode: give the AI the current text of the target scenes and the <revision> format.
   const editing = task.kind === 'chat' ? editingInstructions(novel, body.target, built.codex) : '';
   // Summaries are always third person by design; everything else gets the book's POV spelled out.

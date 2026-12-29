@@ -898,3 +898,12 @@ button.fold-letter:hover { filter: brightness(.85); }
   .codex-modal-head { flex-wrap: wrap; justify-content: flex-start; }
   .codex-modal-head .codex-head { flex: 1 0 100%; }
 }
+/* AI Connection: all models of the server */
+.model-list { display: flex; flex-direction: column; gap: 6px; }
+.model-list-items { max-height: 280px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px; }
+.model-list-items button { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 6px 8px; border-radius: 4px; overflow-wrap: anywhere; }
+.model-list-items button:hover { background: var(--soft); }
+.model-list-items button.on { background: var(--accent); color: var(--accent-ink); }
+.model-list-items button.on .muted { color: inherit; opacity: .75; }
+.codex-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 12px; }
+.codex-mode select { max-width: 100%; }

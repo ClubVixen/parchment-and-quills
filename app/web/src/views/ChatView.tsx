@@ -44,6 +44,7 @@ function ThreadView({ thread }: { thread: Thread }) {
   const [retrying, setRetrying] = useState(false);
   const [preview, setPreview] = useState<{ messages: { role: 'system' | 'user' | 'assistant'; content: string }[]; codex: string[] } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [auto, setAuto] = useState<AutoContext | null>(null);
   const gen = useGeneration();
   const bottom = useRef<HTMLDivElement>(null);
   const patchTimer = useRef<number | undefined>(undefined);
@@ -60,7 +61,7 @@ function ThreadView({ thread }: { thread: Thread }) {
 
   const missing = missingInputs(prompt, local.inputs);
   const request = (task: { message?: string; retry?: boolean }) => ({
-    novelId: novel.id, promptId: prompt.id, model: model || undefined, inputs: local.inputs, context: local.context, target: local.target || null,
+    novelId: novel.id, promptId: prompt.id, model: model || undefined, inputs: local.inputs, context: local.context, target: local.target || null, codexMode: local.codexMode || 'auto',
     task: { kind: 'chat' as const, threadId: thread.id, ...task },
   });
 
@@ -153,7 +154,16 @@ function ThreadView({ thread }: { thread: Thread }) {
       </div>
       {showInputs && prompt && (
         <div className="chat-inputs">
-          <InputsForm prompt={prompt} inputs={local.inputs} setInputs={(i) => patch({ inputs: i })} context={local.context} setContext={(c) => patch({ context: c })} />
+          <label className="codex-mode">
+            <b>Codex entries to send</b>
+            <select className="input inline" value={local.codexMode || 'auto'} onChange={(e) => patch({ codexMode: e.target.value as Thread['codexMode'] })}>
+              <option value="auto">Automatic: every entry the chat or picked text mentions</option>
+              <option value="picked">Only the ones I pick</option>
+            </select>
+            <span className="muted small">Entries set to “Always include” are sent either way. Each entry is sent once, even if you also pick it.</span>
+          </label>
+          <InputsForm prompt={prompt} inputs={local.inputs} setInputs={(i) => patch({ inputs: i })} context={local.context} setContext={(c) => patch({ context: c })}
+            autoCodex={auto?.codex.filter((c) => !c.why.startsWith('picked')).map((c) => c.name)} />
         </div>
       )}
       <div className="chat-log">
@@ -183,7 +193,8 @@ function ThreadView({ thread }: { thread: Thread }) {
       <div className="composer">
         <AutoTextarea className="input composer-input" placeholder="Ask any question… (Ctrl+Enter to send)" value={draft} onChange={setDraft}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
-        <AutoContextBar request={() => request({ message: draft.trim() || '(your next message)' })} deps={[draft, local.inputs, local.context, local.target, prompt?.id, local.messages.length]}
+        <AutoContextBar request={() => request({ message: draft.trim() || '(your next message)' })} deps={[draft, local.inputs, local.context, local.target, local.codexMode, prompt?.id, local.messages.length]}
+          auto={auto} setAuto={setAuto} pickedOnly={local.codexMode === 'picked'}
           onPick={() => setShowInputs(true)} />
         <div className="composer-bar">
           <span className="muted small">{prompt?.name}</span>
@@ -253,12 +264,13 @@ function TargetPicker({ value, onChange }: { value: EditTarget; onChange: (t: Ed
 }
 
 /**
- * "Sent automatically": what goes to the AI with your next message without you picking it (codex entries that
- * are always included or mentioned, the prompt's own sections, earlier messages), so you don't add it twice.
+ * "Sent with your message": what goes to the AI with your next message (codex entries and why, the prompt's own
+ * sections, earlier messages), so you don't add what is already there.
  */
-function AutoContextBar({ request, deps, onPick }: { request: () => Parameters<typeof api.preview>[0]; deps: unknown[]; onPick: () => void }) {
+function AutoContextBar({ request, deps, onPick, auto, setAuto, pickedOnly }: {
+  request: () => Parameters<typeof api.preview>[0]; deps: unknown[]; onPick: () => void; auto: AutoContext | null; setAuto: (a: AutoContext | null) => void; pickedOnly: boolean;
+}) {
   const { saveNow } = useWorkspace();
-  const [auto, setAuto] = useState<AutoContext | null>(null);
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
   const req = useRef(request);
@@ -273,32 +285,33 @@ function AutoContextBar({ request, deps, onPick }: { request: () => Parameters<t
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <div className="auto-ctx muted tiny">Couldn't check the context: {err}</div>;
   if (!auto) return null;
-  const picked = auto.codex.filter((c) => c.why.startsWith('picked, also'));
+  const picked = auto.codex.length - auto.codex.filter((c) => !c.why.startsWith('picked')).length;
   const autoCodex = auto.codex.filter((c) => !c.why.startsWith('picked'));
+  const sections = auto.sections.filter((x) => x.tag !== 'codex'); // already counted entry by entry
   return (
     <div className={`auto-ctx ${open ? 'open' : ''}`}>
-      <button className="auto-ctx-line" onClick={() => setOpen(!open)} aria-expanded={open} title="What is sent with your message without you adding it">
-        <span className="muted tiny">Sent automatically:</span>
-        {autoCodex.length > 0 && <span className="auto-chip">Codex ×{autoCodex.length}</span>}
-        {auto.sections.slice(0, 4).map((x, i) => <span key={i} className="auto-chip">{x.label.length > 28 ? x.label.slice(0, 27) + '…' : x.label}</span>)}
-        {auto.sections.length > 4 && <span className="auto-chip">+{auto.sections.length - 4}</span>}
+      <button className="auto-ctx-line" onClick={() => setOpen(!open)} aria-expanded={open} title="Everything that goes to the AI with your next message">
+        <span className="muted tiny">Sent with your message:</span>
+        {autoCodex.length > 0 && <span className="auto-chip">Codex ×{autoCodex.length} automatic</span>}
+        {picked > 0 && <span className="auto-chip">Codex ×{picked} picked</span>}
+        {sections.slice(0, 4).map((x, i) => <span key={i} className="auto-chip">{x.label.length > 28 ? x.label.slice(0, 27) + '…' : x.label}</span>)}
+        {sections.length > 4 && <span className="auto-chip">+{sections.length - 4}</span>}
         {auto.history > 0 && <span className="auto-chip">{auto.history} earlier message{auto.history === 1 ? '' : 's'}</span>}
-        {picked.length > 0 && <span className="auto-chip warn" title="You picked these, but they would be sent anyway">⚠ {picked.length} picked twice</span>}
         <span className="muted tiny">~{auto.tokens.toLocaleString()} tokens {open ? '▴' : '▾'}</span>
       </button>
       {open && (
         <div className="auto-ctx-body">
           {auto.codex.length > 0 && (
             <div><b className="small">Codex</b>
-              <ul>{auto.codex.map((c) => <li key={c.name} className={c.why.startsWith('picked, also') ? 'warn' : ''}>{c.name} <span className="muted tiny">· {c.why}</span></li>)}</ul>
+              <ul>{auto.codex.map((c) => <li key={c.name}>{c.name} <span className="muted tiny">· {c.why}</span></li>)}</ul>
             </div>
           )}
-          {auto.sections.length > 0 && (
+          {sections.length > 0 && (
             <div><b className="small">From the prompt and your picks</b>
-              <ul>{auto.sections.map((x, i) => <li key={i}>{x.label} <span className="muted tiny">· {x.words.toLocaleString()} words</span></li>)}</ul>
+              <ul>{sections.map((x, i) => <li key={i}>{x.label} <span className="muted tiny">· {x.words.toLocaleString()} words</span></li>)}</ul>
             </div>
           )}
-          <p className="muted tiny">{auto.history > 0 ? `${auto.history} earlier message(s) of this thread are sent too. ` : ''}Mentioning a codex name (or alias) in your message adds that entry. Only add context under <button className="link-btn tiny" onClick={onPick}>Inputs & context</button> that isn't listed here.</p>
+          <p className="muted tiny">{auto.history > 0 ? `${auto.history} earlier message(s) of this thread are sent too. ` : ''}The AI keeps nothing between messages, so all of this goes along each time, once and in its current version. {pickedOnly ? 'Only picked and always-included codex entries are sent.' : 'Entries are added when your messages, the AI’s replies, the text you picked or another sent entry mention them; to stop that, choose “Only the ones I pick”.'} Only add context under <button className="link-btn tiny" onClick={onPick}>Inputs & context</button> that isn't listed here.</p>
         </div>
       )}
     </div>
